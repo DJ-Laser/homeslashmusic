@@ -54,15 +54,16 @@ impl TryFrom<&str> for MusicBrainzId {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ArtistCreditPhrase {
+pub struct ArtistCreditItem {
+    pub id: Option<ArtistId>,
     pub name: String,
     pub join_phrase: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum ArtistCredit {
-    Ids { text: String, ids: Vec<ArtistId> },
-    Phrases(Vec<(ArtistId, ArtistCreditPhrase)>),
+    Rich(Vec<ArtistCreditItem>),
+    Simple { text: String, ids: Vec<ArtistId> },
 }
 
 impl ArtistCredit {
@@ -72,8 +73,8 @@ impl ArtistCredit {
 
     pub fn ids(&self) -> impl Iterator<Item = &ArtistId> {
         enum IdsIter<'a> {
-            Ids(slice::Iter<'a, ArtistId>),
-            Phrases(slice::Iter<'a, (ArtistId, ArtistCreditPhrase)>),
+            Rich(slice::Iter<'a, ArtistCreditItem>),
+            Simple(slice::Iter<'a, ArtistId>),
         }
 
         impl<'a> Iterator for IdsIter<'a> {
@@ -81,24 +82,28 @@ impl ArtistCredit {
 
             fn next(&mut self) -> Option<Self::Item> {
                 match self {
-                    IdsIter::Ids(iter) => iter.next(),
-                    IdsIter::Phrases(iter) => iter.next().map(|p| &p.0),
+                    IdsIter::Simple(iter) => iter.next(),
+                    IdsIter::Rich(iter) => loop {
+                        let item = iter.next()?;
+
+                        if let Some(id) = &item.id {
+                            return Some(id);
+                        }
+                    },
                 }
             }
 
             fn size_hint(&self) -> (usize, Option<usize>) {
                 match self {
-                    IdsIter::Ids(iter) => iter.size_hint(),
-                    IdsIter::Phrases(iter) => iter.size_hint(),
+                    IdsIter::Simple(iter) => iter.size_hint(),
+                    IdsIter::Rich(iter) => iter.size_hint(),
                 }
             }
         }
 
-        impl ExactSizeIterator for IdsIter<'_> {}
-
         match self {
-            ArtistCredit::Ids { text: _, ids } => IdsIter::Ids(ids.iter()),
-            ArtistCredit::Phrases(items) => IdsIter::Phrases(items.iter()),
+            ArtistCredit::Simple { text: _, ids } => IdsIter::Simple(ids.iter()),
+            ArtistCredit::Rich(items) => IdsIter::Rich(items.iter()),
         }
     }
 }
@@ -106,10 +111,10 @@ impl ArtistCredit {
 impl Display for ArtistCredit {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            ArtistCredit::Ids { text, ids: _ } => write!(f, "{text}")?,
-            ArtistCredit::Phrases(phrases) => {
-                for (_, phrase) in phrases {
-                    write!(f, "{}{}", phrase.name, phrase.join_phrase)?;
+            ArtistCredit::Simple { text, ids: _ } => write!(f, "{text}")?,
+            ArtistCredit::Rich(items) => {
+                for item in items {
+                    write!(f, "{}{}", item.name, item.join_phrase)?;
                 }
             }
         }
@@ -146,7 +151,6 @@ pub struct GeneralSearchQuery {
     /// Optional limit per entity category (or total results) so broad searches stay snappy
     pub limit: Option<usize>,
 }
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum SearchResult {
     Track(TrackSummary),

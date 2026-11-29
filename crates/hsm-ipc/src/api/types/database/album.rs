@@ -16,7 +16,7 @@ pub struct AlbumSummary {
     pub title: String,
     pub date: Option<String>,
     pub genres: Vec<String>,
-    pub artists: ArtistCredit,
+    pub artists: Option<ArtistCredit>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -27,7 +27,7 @@ pub struct AlbumDetails {
     pub title: String,
     pub date: Option<String>,
     pub genres: Vec<String>,
-    pub artists: ArtistCredit,
+    pub artists: Option<ArtistCredit>,
 
     /// Track groups with audio for this album across providers
     pub track_groups: Vec<TrackGroupDetails>,

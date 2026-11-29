@@ -178,7 +178,7 @@ impl DatabaseStore {
             println!(
                 "{} - {}",
                 track.title,
-                track.artists_text.as_deref().unwrap_or("Unknown Artist")
+                track.artists.text().as_deref().unwrap_or("Unknown Artist")
             );
         }
 
@@ -190,7 +190,8 @@ impl DatabaseStore {
                 "{} - {} ({} tracks)",
                 track_group.title,
                 track_group
-                    .artists_text
+                    .artists
+                    .text()
                     .as_deref()
                     .unwrap_or("Unknown Artist"),
                 track_group.track_count.unwrap_or_default()
@@ -204,7 +205,7 @@ impl DatabaseStore {
             println!(
                 "{} - {} ({} related songs)",
                 song.title,
-                song.artists_text.as_deref().unwrap_or("Unknown Artist"),
+                song.artists.text().as_deref().unwrap_or("Unknown Artist"),
                 song.relationships.values().map(Vec::len).sum::<usize>()
             );
         }
@@ -216,7 +217,7 @@ impl DatabaseStore {
             println!(
                 "{} - {} ({} track groups)",
                 album.title,
-                album.artists_text.as_deref().unwrap_or("Unknown Artist"),
+                album.artists.text().as_deref().unwrap_or("Unknown Artist"),
                 album.derived.track_groups.len()
             );
         }
@@ -451,7 +452,7 @@ mod integrity {
                     }
                 }
 
-                for &artist_id in &track.artists {
+                for &artist_id in track.artists.ids() {
                     match self.artists.get(artist_id) {
                         None => push_err(
                             "Track",
@@ -531,7 +532,7 @@ mod integrity {
                     }
                 }
 
-                for &artist_id in &group.artists {
+                for &artist_id in group.artists.ids() {
                     match self.artists.get(artist_id) {
                         None => push_err(
                             "TrackGroup",
@@ -642,7 +643,7 @@ mod integrity {
                         _ => {}
                     }
                 }
-                for &artist_id in &song.artists {
+                for &artist_id in song.artists.ids() {
                     match self.artists.get(artist_id) {
                         None => push_err(
                             "Song",
@@ -802,7 +803,7 @@ mod integrity {
                         _ => {}
                     }
                 }
-                for &artist_id in &album.artists {
+                for &artist_id in album.artists.ids() {
                     match self.artists.get(artist_id) {
                         None => push_err(
                             "Album",
@@ -891,7 +892,7 @@ mod integrity {
                                 "{artist_id} references missing Track {track_id} in artist.derived.tracks"
                             ),
                         ),
-                        Some(track) if !track.artists.contains(&artist_id) => push_err(
+                        Some(track) if !track.artists.ids().any(|id| *id == artist_id) => push_err(
                             "Artist",
                             format!(
                                 "{artist_id} lists Track {track_id} in artist.derived.tracks, but {track_id} does not list {artist_id} in track.artists"
@@ -908,7 +909,7 @@ mod integrity {
                                 "{artist_id} references missing TrackGroup {group_id} in artist.derived.track_groups"
                             ),
                         ),
-                        Some(group) if !group.artists.contains(&artist_id) => push_err(
+                        Some(group) if !group.artists.ids().any(|id| *id == artist_id) => push_err(
                             "Artist",
                             format!(
                                 "{artist_id} lists TrackGroup {group_id} in artist.derived.track_groups, but {group_id} does not list {artist_id} in track_group.artists"
@@ -925,7 +926,7 @@ mod integrity {
                                 "{artist_id} references missing Song {song_id} in artist.derived.songs"
                             ),
                         ),
-                        Some(song) if !song.artists.contains(&artist_id) => push_err(
+                        Some(song) if !song.artists.ids().any(|id| *id == artist_id) => push_err(
                             "Artist",
                             format!(
                                 "{artist_id} lists Song {song_id} in artist.derived.songs, but {song_id} does not list {artist_id} in song.artists"
@@ -942,7 +943,7 @@ mod integrity {
                                 "{artist_id} references missing Album {album_id} in artist.derived.albums"
                             ),
                         ),
-                        Some(album) if !album.artists.contains(&artist_id) => push_err(
+                        Some(album) if !album.artists.ids().any(|id| *id == artist_id) => push_err(
                             "Artist",
                             format!(
                                 "{artist_id} lists Album {album_id} in artist.derived.albums, but {album_id} does not list {artist_id} in album.artists"

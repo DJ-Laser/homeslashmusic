@@ -2,7 +2,7 @@ use std::{fmt::Display, time::Duration};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{AlbumId, PlaylistId, SongId, TrackGroupId, TrackId};
+use crate::{AlbumId, ArtistCredit, PlaylistId, SongId, TrackGroupId, TrackId};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum InsertItem {
@@ -55,7 +55,7 @@ pub struct QueuedTrackMetadata {
     pub title: String,
     pub album: Option<String>,
     pub track_number: Option<u32>,
-    pub artist_text: Option<String>,
+    pub artists: Option<ArtistCredit>,
     pub date: Option<String>,
     pub genres: Vec<String>,
 }

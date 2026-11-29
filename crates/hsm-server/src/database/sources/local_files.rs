@@ -13,9 +13,10 @@ use thiserror::Error;
 use crate::database::{
     sources::{ArtistLocation, TrackGroupLocation, TrackLocation, UpdateContext},
     store::{
-        AlbumData, AlbumId, ArtistData, ArtistId, DerivedAlbumData, DerivedArtistData,
-        DerivedSongData, DerivedTrackData, DerivedTrackGroupData, MbidQueryType, MusicBrainzId,
-        ReplayGain, SongData, SongId, TrackData, TrackGroupData, TrackGroupId, TrackId,
+        AlbumData, AlbumId, ArtistCredit, ArtistData, ArtistId, DerivedAlbumData,
+        DerivedArtistData, DerivedSongData, DerivedTrackData, DerivedTrackGroupData, MbidQueryType,
+        MusicBrainzId, ReplayGain, SongData, SongId, TrackData, TrackGroupData, TrackGroupId,
+        TrackId,
     },
 };
 
@@ -167,7 +168,7 @@ fn get_song(ctx: &UpdateContext, tag: &Tag) -> Option<SongId> {
     }
 
     let title = tag.title().map(Into::into);
-    let artists = get_artists(ctx, tag, false);
+    let artist_ids = get_artists(ctx, tag, false);
     let artists_text = tag.get_string(ItemKey::TrackArtist).map(Into::into);
     let genres = get_genres(tag);
     let date = get_date(tag);
@@ -184,8 +185,7 @@ fn get_song(ctx: &UpdateContext, tag: &Tag) -> Option<SongId> {
             date,
             genres,
 
-            artists,
-            artists_text,
+            artists: ArtistCredit::new(artists_text, artist_ids),
 
             relationships: HashMap::new(),
         })
@@ -203,7 +203,7 @@ fn get_album(ctx: &UpdateContext, tag: &Tag) -> Option<AlbumId> {
     }
 
     let title = tag.album().map(Into::into);
-    let artists = get_artists(ctx, tag, true);
+    let artist_ids = get_artists(ctx, tag, true);
     let artists_text = tag.get_string(ItemKey::AlbumArtist).map(Into::into);
     let genres = get_genres(tag);
     let date = get_date(tag);
@@ -215,8 +215,8 @@ fn get_album(ctx: &UpdateContext, tag: &Tag) -> Option<AlbumId> {
             derived: DerivedAlbumData::default(),
 
             title: title.unwrap_or_else(|| "Unknown Album".into()),
-            artists,
-            artists_text,
+            artists: ArtistCredit::new(artists_text, artist_ids),
+
             genres,
             date,
         })
@@ -244,7 +244,7 @@ async fn get_track_group(ctx: &UpdateContext, tag: &Tag) -> Option<TrackGroupId>
     };
 
     let album = get_album(ctx, tag);
-    let artists = get_artists(ctx, tag, true);
+    let artist_ids = get_artists(ctx, tag, true);
     let artists_text = tag.get_string(ItemKey::AlbumArtist).map(Into::into);
     let track_count = tag.track_total();
 
@@ -259,8 +259,7 @@ async fn get_track_group(ctx: &UpdateContext, tag: &Tag) -> Option<TrackGroupId>
             title,
             track_count,
 
-            artists,
-            artists_text,
+            artists: ArtistCredit::new(artists_text, artist_ids),
         })
     });
 
@@ -329,7 +328,7 @@ async fn load_file(ctx: UpdateContext, path: PathBuf) -> Result<TrackId, LoadFil
 
     let title = tag.title().map(Into::into);
     let track_number = tag.track();
-    let artists = get_artists(&ctx, tag, false);
+    let artist_ids = get_artists(&ctx, tag, false);
     let artists_text = tag.get_string(ItemKey::AlbumArtist).map(Into::into);
 
     let track = ctx.write_db(|db| {
@@ -350,8 +349,7 @@ async fn load_file(ctx: UpdateContext, path: PathBuf) -> Result<TrackId, LoadFil
             length,
             track_number,
 
-            artists,
-            artists_text,
+            artists: ArtistCredit::new(artists_text, artist_ids),
 
             replay_gain: get_replay_gain(tag),
         })

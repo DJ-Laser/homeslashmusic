@@ -6,11 +6,11 @@ fn try_load_tracks(
     position: InsertPosition,
     search_query: &SearchQuery,
 ) -> Result<(), crate::Error> {
-    let search_results = send_request(requests::Search(search_query.string()))?;
+    let search_results = send_request(requests::Search(search_query.into()))?;
 
     let Some(insert_item) = search_results
         .into_iter()
-        .find_map(|(search_result, _)| search_result.try_into().ok())
+        .find_map(|search_result| search_result.try_into().ok())
     else {
         eprintln!("No results found for \"{}\"", search_query.string());
         return Ok(());

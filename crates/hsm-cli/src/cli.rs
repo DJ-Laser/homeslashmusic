@@ -1,7 +1,7 @@
-use std::{num::ParseFloatError, time::Duration};
+use std::{collections::HashMap, num::ParseFloatError, time::Duration};
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use hsm_ipc::SeekPosition;
+use hsm_ipc::{GeneralFilterKey, GeneralSearchQuery, SeekPosition};
 
 #[derive(Debug, Parser)]
 pub struct Cli {
@@ -82,6 +82,15 @@ pub struct SearchQuery {
 impl SearchQuery {
     pub fn string(&self) -> String {
         self.words.join(" ")
+    }
+}
+
+impl From<&SearchQuery> for GeneralSearchQuery {
+    fn from(val: &SearchQuery) -> Self {
+        GeneralSearchQuery {
+            filters: HashMap::from([(GeneralFilterKey::default(), val.string())]),
+            ..Default::default()
+        }
     }
 }
 

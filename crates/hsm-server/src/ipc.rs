@@ -7,8 +7,10 @@ use std::{
 
 use futures_concurrency::concurrent_stream::{ConcurrentStream, IntoConcurrentStream};
 use hsm_ipc::{
-    LoopMode, PlaybackState, QueuedTrack, QueuedTrackId, SearchResult, SeekPosition, requests,
-    server::RequestHandler,
+    AlbumDetails, AlbumSummary, ArtistDetails, ArtistSummary, LoopMode, PlaybackState,
+    PlaylistDetails, PlaylistSummary, ProviderId, QueuedTrack, QueuedTrackId, SearchResult,
+    SeekPosition, SongDetails, SongSummary, TrackDetails, TrackGroupDetails, TrackGroupSummary,
+    TrackSummary, requests, server::RequestHandler,
 };
 use log::error;
 use smol::{
@@ -330,19 +332,101 @@ impl RequestHandler for AppHandle {
         Ok(())
     }
 
+    async fn handle_get_providers(
+        &self,
+        request: requests::GetProviders,
+    ) -> Result<Vec<ProviderId>, hsm_ipc::Error> {
+        todo!()
+    }
+
     async fn handle_search(
         &self,
         requests::Search(search_query): requests::Search,
-    ) -> Result<Vec<(SearchResult, u32)>, hsm_ipc::Error> {
-        let search_result = self
-            .database
-            .search(search_query)
-            .await
-            .map_err(|error| hsm_ipc::Error::Server(error.to_string()))?;
+    ) -> Result<Vec<SearchResult>, hsm_ipc::Error> {
+        todo!()
+    }
 
-        Ok(search_result
-            .into_iter()
-            .map(|(item, score)| (item.into(), score))
-            .collect())
+    async fn handle_search_tracks(
+        &self,
+        request: requests::SearchTracks,
+    ) -> Result<Vec<TrackSummary>, hsm_ipc::Error> {
+        todo!()
+    }
+
+    async fn handle_search_track_groups(
+        &self,
+        request: requests::SearchTrackGroups,
+    ) -> Result<Vec<TrackGroupSummary>, hsm_ipc::Error> {
+        todo!()
+    }
+
+    async fn handle_search_songs(
+        &self,
+        request: requests::SearchSongs,
+    ) -> Result<Vec<SongSummary>, hsm_ipc::Error> {
+        todo!()
+    }
+
+    async fn handle_search_albums(
+        &self,
+        request: requests::SearchAlbums,
+    ) -> Result<Vec<AlbumSummary>, hsm_ipc::Error> {
+        todo!()
+    }
+
+    async fn handle_search_artists(
+        &self,
+        request: requests::SearchArtists,
+    ) -> Result<Vec<ArtistSummary>, hsm_ipc::Error> {
+        todo!()
+    }
+
+    async fn handle_search_playlists(
+        &self,
+        request: requests::SearchPlaylists,
+    ) -> Result<Vec<PlaylistSummary>, hsm_ipc::Error> {
+        todo!()
+    }
+
+    async fn handle_get_track(
+        &self,
+        request: requests::GetTrack,
+    ) -> Result<Option<TrackDetails>, hsm_ipc::Error> {
+        todo!()
+    }
+
+    async fn handle_get_track_group(
+        &self,
+        request: requests::GetTrackGroup,
+    ) -> Result<Option<TrackGroupDetails>, hsm_ipc::Error> {
+        todo!()
+    }
+
+    async fn handle_get_song(
+        &self,
+        request: requests::GetSong,
+    ) -> Result<Option<SongDetails>, hsm_ipc::Error> {
+        todo!()
+    }
+
+    async fn handle_get_album(
+        &self,
+        request: requests::GetAlbum,
+    ) -> Result<Option<AlbumDetails>, hsm_ipc::Error> {
+        todo!()
+    }
+
+    async fn handle_get_artist(
+        &self,
+        request: requests::GetArtist,
+    ) -> Result<Option<ArtistDetails>, hsm_ipc::Error> {
+        todo!()
+    }
+
+    async fn handle_get_playlist(
+        &self,
+        request: requests::GetPlaylist,
+    ) -> Result<Option<PlaylistDetails>, hsm_ipc::Error> {
+        todo!()
     }
 }

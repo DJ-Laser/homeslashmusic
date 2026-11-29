@@ -19,7 +19,7 @@ use crate::{
     config::database::DatabaseConfig,
     database::{
         persistence::{AutosaveTask, SaveDbError, load_db, save_db, start_autosave_task},
-        store::{DatabaseStore, MissingDatabaseId, fetch_incomplete_mbids},
+        store::{DatabaseStore, fetch_incomplete_mbids},
     },
 };
 
@@ -122,13 +122,6 @@ impl DatabaseHandle {
 
     pub async fn update(&self, executor: Arc<Executor<'static>>) {
         sources::update_sources(executor, self.clone()).await;
-    }
-
-    pub async fn search(
-        &self,
-        search_query: String,
-    ) -> Result<Vec<(store::SearchableEntityId, u32)>, MissingDatabaseId> {
-        store::run_search(self, search_query).await
     }
 }
 

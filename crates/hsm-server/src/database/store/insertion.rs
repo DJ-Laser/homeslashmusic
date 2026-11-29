@@ -37,10 +37,10 @@ impl DatabaseStore {
             .map(|song_id| self.get_song(song_id))
             .transpose()?;
 
-        let artist_text = song.map_or_else(
-            || self.get_artists_text(track.artists_text.as_ref(), &track.artists),
-            |song| self.get_artists_text(song.artists_text.as_ref(), &song.artists),
-        )?;
+        let artists = song.map_or_else(
+            || track.artists.clone().into(),
+            |song| song.artists.clone().into(),
+        );
 
         Ok(InsertTrackData {
             metadata: QueuedTrackMetadata {
@@ -53,7 +53,7 @@ impl DatabaseStore {
                     .map(|album| album.title.clone())
                     .or(track_group.map(|track_group| track_group.title.clone())),
                 track_number: track.track_number,
-                artist_text,
+                artists,
                 date: song.and_then(|song| song.date.clone()),
                 genres: song.map_or_default(|song| song.genres.clone()),
             },

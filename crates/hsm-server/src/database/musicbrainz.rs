@@ -5,7 +5,7 @@ use musicbrainz_rs::{
     Fetch, FetchQuery,
     entity::{
         artist::Artist,
-        artist_credit::ArtistCredit,
+        artist_credit::ArtistCredit as MusicBrainzArtistCredit,
         genre::Genre,
         recording::Recording,
         relations::{Relation, RelationContent},
@@ -17,8 +17,9 @@ use thiserror::Error;
 use crate::database::{
     DatabaseHandle,
     store::{
-        AlbumData, AlbumId, ArtistData, ArtistId, DatabaseStore, DerivedAlbumData,
-        DerivedArtistData, DerivedSongData, MusicBrainzId, SongData, SongId, SongRelationship,
+        AlbumData, AlbumId, ArtistCredit, ArtistCreditItem, ArtistData, ArtistId, DatabaseStore,
+        DerivedAlbumData, DerivedArtistData, DerivedSongData, MusicBrainzId, SongData, SongId,
+        SongRelationship,
     },
 };
 
@@ -110,36 +111,36 @@ pub async fn fetch_artist(
 
 fn get_artists(
     db: &mut DatabaseStore,
-    artist_credits: Option<Vec<ArtistCredit>>,
-) -> (Vec<ArtistId>, Option<String>) {
+    artist_credits: Option<Vec<MusicBrainzArtistCredit>>,
+) -> ArtistCredit {
     let Some(artist_credits) = artist_credits else {
-        return (Vec::new(), None);
+        return ArtistCredit::new(None, Vec::new());
     };
 
     let mut artists = Vec::new();
-    let mut artists_text = String::new();
 
     for credit in artist_credits {
-        artists_text.push_str(&credit.name);
-        if let Some(join_phrase) = credit.joinphrase {
-            artists_text.push_str(&join_phrase);
-        }
+        let id = if let Ok(mbid) = MusicBrainzId::parse_str(&credit.artist.id) {
+            let id = db
+                .lookup_artist_by_mbid(mbid)
+                .unwrap_or_else(|| insert_artist(db, mbid, credit.artist, false));
 
-        let Ok(mbid) = MusicBrainzId::parse_str(&credit.artist.id) else {
-            continue;
+            Some(id)
+        } else {
+            None
         };
 
-        let id = db
-            .lookup_artist_by_mbid(mbid)
-            .unwrap_or_else(|| insert_artist(db, mbid, credit.artist, false));
-
-        artists.push(id);
+        artists.push(ArtistCreditItem {
+            id,
+            name: credit.name,
+            join_phrase: credit.joinphrase.unwrap_or_default(),
+        });
     }
 
     if artists.is_empty() {
-        (artists, None)
+        ArtistCredit::new(None, Vec::new())
     } else {
-        (artists, Some(artists_text))
+        ArtistCredit::Rich(artists)
     }
 }
 
@@ -149,7 +150,7 @@ fn insert_album(
     mb_release_group: ReleaseGroup,
     is_complete: bool,
 ) -> AlbumId {
-    let (artists, artists_text) = get_artists(db, mb_release_group.artist_credit);
+    let artists = get_artists(db, mb_release_group.artist_credit);
 
     let album = AlbumData {
         mbid,
@@ -160,7 +161,6 @@ fn insert_album(
         genres: get_genres(mb_release_group.genres),
 
         artists,
-        artists_text,
     };
 
     let id = db.update_or_insert_album(album);
@@ -189,7 +189,7 @@ fn insert_song(
     mb_recording: Recording,
     is_complete: bool,
 ) -> SongId {
-    let (artists, artists_text) = get_artists(db, mb_recording.artist_credit);
+    let artists = get_artists(db, mb_recording.artist_credit);
 
     let relationships = if is_complete {
         get_song_relationships(db, mb_recording.relations)
@@ -209,7 +209,6 @@ fn insert_song(
         genres: get_genres(mb_recording.genres),
 
         artists,
-        artists_text,
 
         relationships,
     };

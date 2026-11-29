@@ -24,7 +24,7 @@ pub struct TrackSummary {
 
     pub title: String,
     pub length: Duration,
-    pub artists: ArtistCredit,
+    pub artists: Option<ArtistCredit>,
 
     pub song: Option<(SongId, String)>,
     pub track_number: Option<u32>,
@@ -39,7 +39,7 @@ pub struct TrackDetails {
 
     pub title: String,
     pub length: Duration,
-    pub artists: ArtistCredit,
+    pub artists: Option<ArtistCredit>,
 
     pub song: Option<SongSummary>,
     pub track_number: Option<u32>,

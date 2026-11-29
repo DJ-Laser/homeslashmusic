@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 use slotmap::DenseSlotMap;
 
 use crate::database::store::{
-    ArtistData, ArtistId, DatabaseStore, Lookup, MissingDatabaseId, MusicBrainzId, PlaylistId,
-    TrackId,
+    ArtistCredit, ArtistData, ArtistId, DatabaseStore, Lookup, MissingDatabaseId, MusicBrainzId,
+    PlaylistId, TrackId,
 };
 
 slotmap::new_key_type! {
@@ -83,10 +83,7 @@ pub struct SongData {
     /// The date this song was released
     pub date: Option<String>,
 
-    /// Artists associated with this song, sorted as they appear on the song metadata
-    pub artists: Vec<ArtistId>,
-    /// The string representation of the song's artists. May include separators like "feat."
-    pub artists_text: Option<String>,
+    pub artists: ArtistCredit,
 
     /// The genres associated with this song, sorted by relevance
     pub genres: Vec<String>,
@@ -110,7 +107,7 @@ impl DatabaseStore {
         song: &SongData,
         remove: bool,
     ) {
-        for artist_id in &song.artists {
+        for artist_id in song.artists.ids() {
             let Some(artist) = artists.get_mut(*artist_id) else {
                 continue;
             };

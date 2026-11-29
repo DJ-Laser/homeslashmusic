@@ -88,7 +88,7 @@ pub fn generate_metadata(track: QueuedTrack) -> mpris_server::Metadata {
 
     let mut builder = mpris_server::Metadata::builder()
         .trackid(track_id)
-        .artist(track.artist_text)
+        .artist(track.artists.map(|artists| artists.text()))
         .genre(track.genres);
 
     builder = builder.title(track.title);

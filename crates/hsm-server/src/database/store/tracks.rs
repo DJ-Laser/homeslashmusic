@@ -11,8 +11,8 @@ use slotmap::DenseSlotMap;
 use crate::database::{
     sources::{ProviderId, TrackLocation},
     store::{
-        ArtistData, ArtistId, DatabaseStore, Lookup, MissingDatabaseId, PlaylistId, SongData,
-        SongId, TrackGroupData, TrackGroupId,
+        ArtistCredit, ArtistData, ArtistId, DatabaseStore, Lookup, MissingDatabaseId, PlaylistId,
+        SongData, SongId, TrackGroupData, TrackGroupId,
     },
 };
 
@@ -115,10 +115,7 @@ pub struct TrackData {
     /// The track number of this track
     pub track_number: Option<u32>,
 
-    /// Artists assocated with this track, sorted as they appear on the track metadata
-    pub artists: Vec<ArtistId>,
-    /// The string representation of the track's artists. May include separators like "feat."
-    pub artists_text: Option<String>,
+    pub artists: ArtistCredit,
 
     pub replay_gain: ReplayGain,
 }
@@ -163,7 +160,7 @@ impl DatabaseStore {
             }
         }
 
-        for artist_id in &track.artists {
+        for artist_id in track.artists.ids() {
             let Some(artist) = artists.get_mut(*artist_id) else {
                 continue;
             };

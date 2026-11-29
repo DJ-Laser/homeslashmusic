@@ -24,7 +24,7 @@ pub struct SongSummary {
     pub title: String,
     pub length: Option<Duration>,
     pub date: Option<String>,
-    pub artists: ArtistCredit,
+    pub artists: Option<ArtistCredit>,
     pub genres: Vec<String>,
 }
 
@@ -36,7 +36,7 @@ pub struct SongDetails {
     pub title: String,
     pub length: Option<Duration>,
     pub date: Option<String>,
-    pub artists: ArtistCredit,
+    pub artists: Option<ArtistCredit>,
     pub genres: Vec<String>,
 
     /// Playable tracks with audio for this song across providers

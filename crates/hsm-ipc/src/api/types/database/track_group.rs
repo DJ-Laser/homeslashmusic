@@ -22,7 +22,7 @@ pub struct TrackGroupSummary {
 
     pub title: String,
     pub track_count: Option<u32>,
-    pub artists: ArtistCredit,
+    pub artists: Option<ArtistCredit>,
 
     pub album: Option<(AlbumId, String)>,
 }
@@ -35,7 +35,7 @@ pub struct TrackGroupDetails {
 
     pub title: String,
     pub track_count: Option<u32>,
-    pub artists: ArtistCredit,
+    pub artists: Option<ArtistCredit>,
 
     pub album: Option<AlbumSummary>,
     pub tracks: Vec<TrackSummary>,

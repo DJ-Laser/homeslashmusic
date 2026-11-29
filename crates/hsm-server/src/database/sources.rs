@@ -24,6 +24,12 @@ use crate::{
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ProviderId(String);
 
+impl ProviderId {
+    pub fn name(&self) -> &str {
+        &self.0
+    }
+}
+
 impl Display for ProviderId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         self.0.fmt(f)
