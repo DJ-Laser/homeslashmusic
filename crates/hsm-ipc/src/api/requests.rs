@@ -1,8 +1,12 @@
 use std::time::Duration;
 
 use crate::{
-    InsertItem, InsertPosition, LoopMode, PlaybackState, QueuedTrack, QueuedTrackId, SearchResult,
-    SeekOffset, Version, define_requests,
+    AlbumDetails, AlbumId, AlbumSearchQuery, AlbumSummary, ArtistDetails, ArtistId,
+    ArtistSearchQuery, ArtistSummary, GeneralSearchQuery, InsertItem, InsertPosition, LoopMode,
+    PlaybackState, PlaylistDetails, PlaylistId, PlaylistSearchQuery, PlaylistSummary, ProviderId,
+    QueuedTrack, QueuedTrackId, SearchResult, SeekOffset, SongDetails, SongId, SongSearchQuery,
+    SongSummary, TrackDetails, TrackGroupDetails, TrackGroupId, TrackGroupSearchQuery,
+    TrackGroupSummary, TrackId, TrackSearchQuery, TrackSummary, Version, define_requests,
 };
 
 define_requests! {
@@ -71,10 +75,23 @@ define_requests! {
     // ## Dataabse ##
     // ##############
 
-    /// Start a full database update
+    /// Start a full database update.
     UpdateDatabase() -> ();
 
-    /// Search the database for a query
-    /// Returns database items and their relevance score
-    Search(String) -> Vec<(SearchResult, u32)>;
+    GetProviders() -> Vec<ProviderId>;
+
+    Search(GeneralSearchQuery) -> Vec<SearchResult>;
+    SearchTracks(TrackSearchQuery) -> Vec<TrackSummary>;
+    SearchTrackGroups(TrackGroupSearchQuery) -> Vec<TrackGroupSummary>;
+    SearchSongs(SongSearchQuery) -> Vec<SongSummary>;
+    SearchAlbums(AlbumSearchQuery) -> Vec<AlbumSummary>;
+    SearchArtists(ArtistSearchQuery) -> Vec<ArtistSummary>;
+    SearchPlaylists(PlaylistSearchQuery) -> Vec<PlaylistSummary>;
+
+    GetTrack(TrackId) -> Option<TrackDetails>;
+    GetTrackGroup(TrackGroupId) -> Option<TrackGroupDetails>;
+    GetSong(SongId) -> Option<SongDetails>;
+    GetAlbum(AlbumId) -> Option<AlbumDetails>;
+    GetArtist(ArtistId) -> Option<ArtistDetails>;
+    GetPlaylist(PlaylistId) -> Option<PlaylistDetails>;
 }
