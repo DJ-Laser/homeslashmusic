@@ -231,7 +231,9 @@ impl DatabaseStore {
         }
     }
 
-    pub fn song_details(&self, id: SongId, song: &SongData) -> hsm_ipc::SongDetails {
+    pub fn get_song_details(&self, id: SongId) -> Result<hsm_ipc::SongDetails, MissingDatabaseId> {
+        let song = self.get_song(id)?;
+
         let tracks = song
             .derived
             .tracks
@@ -295,7 +297,7 @@ impl DatabaseStore {
             })
             .collect();
 
-        hsm_ipc::SongDetails {
+        Ok(hsm_ipc::SongDetails {
             id: id.into(),
             mbid: song.mbid,
             title: song.title.clone(),
@@ -307,6 +309,6 @@ impl DatabaseStore {
             relationships,
             related_to,
             in_playlists,
-        }
+        })
     }
 }

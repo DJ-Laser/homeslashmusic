@@ -8,6 +8,7 @@ use std::{
     sync::{Arc, RwLock},
 };
 
+use hsm_ipc::{AlbumId, ArtistId, PlaylistId, SongId, TrackGroupId, TrackId};
 use log::{error, info, warn};
 use smol::{
     Executor,
@@ -25,7 +26,7 @@ use crate::{
 
 pub use persistence::LoadDbError;
 pub use sources::TrackLocation;
-pub use store::ReplayGain;
+pub use store::{MissingDatabaseId, ReplayGain};
 
 #[derive(Debug, Error)]
 pub enum ReloadConfigError {
@@ -122,6 +123,36 @@ impl DatabaseHandle {
 
     pub async fn update(&self, executor: Arc<Executor<'static>>) {
         sources::update_sources(executor, self.clone()).await;
+    }
+
+    pub fn get_track(&self, id: TrackId) -> Result<hsm_ipc::TrackDetails, MissingDatabaseId> {
+        self.read_db(|db| db.get_track_details(id.into()))
+    }
+
+    pub fn get_track_group(
+        &self,
+        id: TrackGroupId,
+    ) -> Result<hsm_ipc::TrackGroupDetails, MissingDatabaseId> {
+        self.read_db(|db| db.get_track_group_details(id.into()))
+    }
+
+    pub fn get_song(&self, id: SongId) -> Result<hsm_ipc::SongDetails, MissingDatabaseId> {
+        self.read_db(|db| db.get_song_details(id.into()))
+    }
+
+    pub fn get_album(&self, id: AlbumId) -> Result<hsm_ipc::AlbumDetails, MissingDatabaseId> {
+        self.read_db(|db| db.get_album_details(id.into()))
+    }
+
+    pub fn get_artist(&self, id: ArtistId) -> Result<hsm_ipc::ArtistDetails, MissingDatabaseId> {
+        self.read_db(|db| db.get_artist_details(id.into()))
+    }
+
+    pub fn get_playlist(
+        &self,
+        id: PlaylistId,
+    ) -> Result<hsm_ipc::PlaylistDetails, MissingDatabaseId> {
+        self.read_db(|db| db.get_playlist_details(id.into()))
     }
 }
 

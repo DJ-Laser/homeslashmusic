@@ -20,7 +20,9 @@ use smol::{
 };
 use thiserror::Error;
 
-use crate::{AppHandle, audio::PlayerError, ipc::IpcServerError::ListenerClosed};
+use crate::{
+    AppHandle, audio::PlayerError, database::MissingDatabaseId, ipc::IpcServerError::ListenerClosed,
+};
 
 #[derive(Debug, Error)]
 pub enum IpcServerError {
@@ -99,7 +101,16 @@ async fn handle_stream(handle: AppHandle, stream: UnixStream) -> io::Result<()> 
 
 impl From<PlayerError> for hsm_ipc::Error {
     fn from(value: PlayerError) -> Self {
-        hsm_ipc::Error::Server(value.to_string())
+        match value {
+            PlayerError::TrackIdNotFound(_) => hsm_ipc::Error::NotFound(value.to_string()),
+            _ => hsm_ipc::Error::Server(value.to_string()),
+        }
+    }
+}
+
+impl From<MissingDatabaseId> for hsm_ipc::Error {
+    fn from(value: MissingDatabaseId) -> Self {
+        hsm_ipc::Error::NotFound(value.to_string())
     }
 }
 
@@ -312,7 +323,7 @@ impl RequestHandler for AppHandle {
         let tracks = self
             .database
             .read_db(|db| db.queue_insertion(&item))
-            .map_err(|error| hsm_ipc::Error::Server(error.to_string()))?;
+            .map_err(|error| hsm_ipc::Error::NotFound(error.to_string()))?;
 
         let queued_id = self.player.insert_tracks(position, tracks, false).await?;
 
@@ -390,43 +401,55 @@ impl RequestHandler for AppHandle {
 
     async fn handle_get_track(
         &self,
-        request: requests::GetTrack,
-    ) -> Result<Option<TrackDetails>, hsm_ipc::Error> {
-        todo!()
+        requests::GetTrack(id): requests::GetTrack,
+    ) -> Result<TrackDetails, hsm_ipc::Error> {
+        let track = self.database.get_track(id)?;
+
+        Ok(track)
     }
 
     async fn handle_get_track_group(
         &self,
-        request: requests::GetTrackGroup,
-    ) -> Result<Option<TrackGroupDetails>, hsm_ipc::Error> {
-        todo!()
+        requests::GetTrackGroup(id): requests::GetTrackGroup,
+    ) -> Result<TrackGroupDetails, hsm_ipc::Error> {
+        let track_group = self.database.get_track_group(id)?;
+
+        Ok(track_group)
     }
 
     async fn handle_get_song(
         &self,
-        request: requests::GetSong,
-    ) -> Result<Option<SongDetails>, hsm_ipc::Error> {
-        todo!()
+        requests::GetSong(id): requests::GetSong,
+    ) -> Result<SongDetails, hsm_ipc::Error> {
+        let song = self.database.get_song(id)?;
+
+        Ok(song)
     }
 
     async fn handle_get_album(
         &self,
-        request: requests::GetAlbum,
-    ) -> Result<Option<AlbumDetails>, hsm_ipc::Error> {
-        todo!()
+        requests::GetAlbum(id): requests::GetAlbum,
+    ) -> Result<AlbumDetails, hsm_ipc::Error> {
+        let album = self.database.get_album(id)?;
+
+        Ok(album)
     }
 
     async fn handle_get_artist(
         &self,
-        request: requests::GetArtist,
-    ) -> Result<Option<ArtistDetails>, hsm_ipc::Error> {
-        todo!()
+        requests::GetArtist(id): requests::GetArtist,
+    ) -> Result<ArtistDetails, hsm_ipc::Error> {
+        let artist = self.database.get_artist(id)?;
+
+        Ok(artist)
     }
 
     async fn handle_get_playlist(
         &self,
-        request: requests::GetPlaylist,
-    ) -> Result<Option<PlaylistDetails>, hsm_ipc::Error> {
-        todo!()
+        requests::GetPlaylist(id): requests::GetPlaylist,
+    ) -> Result<PlaylistDetails, hsm_ipc::Error> {
+        let playlist = self.database.get_playlist(id)?;
+
+        Ok(playlist)
     }
 }

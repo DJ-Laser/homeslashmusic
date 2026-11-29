@@ -280,7 +280,12 @@ impl DatabaseStore {
         }
     }
 
-    pub fn track_details(&self, id: TrackId, track: &TrackData) -> hsm_ipc::TrackDetails {
+    pub fn get_track_details(
+        &self,
+        id: TrackId,
+    ) -> Result<hsm_ipc::TrackDetails, MissingDatabaseId> {
+        let track = self.get_track(id)?;
+
         let song = track.song.and_then(|song_id| {
             self.get_song(song_id)
                 .inspect_err(|err| error!("Failed to resolve song for track {id}: {err}"))
@@ -307,7 +312,7 @@ impl DatabaseStore {
             })
             .collect();
 
-        hsm_ipc::TrackDetails {
+        Ok(hsm_ipc::TrackDetails {
             id: id.into(),
             provider: track.provider.clone().into(),
             source: track.location.clone().into(),
@@ -318,6 +323,6 @@ impl DatabaseStore {
             track_number: track.track_number,
             track_group,
             in_playlists,
-        }
+        })
     }
 }

@@ -54,6 +54,14 @@ pub enum Error {
     #[error("Invalid request format: {0}")]
     BadFormat(String),
 
+    /// The client sent request with invalid arguments
+    #[error("Invalid request format: {0}")]
+    Arguments(String),
+
+    /// The client sent request for an entity that was not found in the database
+    #[error("Invalid request format: {0}")]
+    NotFound(String),
+
     /// An unexpected error occured on the server
     #[error("Server Error: {0}")]
     Server(String),

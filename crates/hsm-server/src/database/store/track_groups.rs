@@ -212,11 +212,12 @@ impl DatabaseStore {
         }
     }
 
-    pub fn track_group_details(
+    pub fn get_track_group_details(
         &self,
         id: TrackGroupId,
-        track_group: &TrackGroupData,
-    ) -> hsm_ipc::TrackGroupDetails {
+    ) -> Result<hsm_ipc::TrackGroupDetails, MissingDatabaseId> {
+        let track_group = self.get_track_group(id)?;
+
         let album = track_group.album.and_then(|album_id| {
             self.get_album(album_id)
                 .inspect_err(|err| error!("Failed to resolve album for track group {id}: {err}"))
@@ -258,7 +259,7 @@ impl DatabaseStore {
             })
             .collect();
 
-        hsm_ipc::TrackGroupDetails {
+        Ok(hsm_ipc::TrackGroupDetails {
             id: id.into(),
             provider: track_group.provider.clone().into(),
             source: track_group.location.clone().into(),
@@ -268,6 +269,6 @@ impl DatabaseStore {
             album,
             tracks,
             in_playlists,
-        }
+        })
     }
 }

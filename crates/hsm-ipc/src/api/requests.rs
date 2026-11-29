@@ -88,10 +88,10 @@ define_requests! {
     SearchArtists(ArtistSearchQuery) -> Vec<ArtistSummary>;
     SearchPlaylists(PlaylistSearchQuery) -> Vec<PlaylistSummary>;
 
-    GetTrack(TrackId) -> Option<TrackDetails>;
-    GetTrackGroup(TrackGroupId) -> Option<TrackGroupDetails>;
-    GetSong(SongId) -> Option<SongDetails>;
-    GetAlbum(AlbumId) -> Option<AlbumDetails>;
-    GetArtist(ArtistId) -> Option<ArtistDetails>;
-    GetPlaylist(PlaylistId) -> Option<PlaylistDetails>;
+    GetTrack(TrackId) -> TrackDetails;
+    GetTrackGroup(TrackGroupId) -> TrackGroupDetails;
+    GetSong(SongId) -> SongDetails;
+    GetAlbum(AlbumId) -> AlbumDetails;
+    GetArtist(ArtistId) -> ArtistDetails;
+    GetPlaylist(PlaylistId) -> PlaylistDetails;
 }

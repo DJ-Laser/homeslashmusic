@@ -240,11 +240,12 @@ impl DatabaseStore {
         }
     }
 
-    pub fn playlist_details(
+    pub fn get_playlist_details(
         &self,
         id: PlaylistId,
-        playlist: &PlaylistData,
-    ) -> hsm_ipc::PlaylistDetails {
+    ) -> Result<hsm_ipc::PlaylistDetails, MissingDatabaseId> {
+        let playlist = self.get_playlist(id)?;
+
         let entries = playlist
             .entries
             .iter()
@@ -311,7 +312,7 @@ impl DatabaseStore {
             })
             .collect();
 
-        hsm_ipc::PlaylistDetails {
+        Ok(hsm_ipc::PlaylistDetails {
             id: id.into(),
             provider: playlist.provider.clone().into(),
             source: playlist.location.clone().into(),
@@ -319,6 +320,6 @@ impl DatabaseStore {
             genres: playlist.genres.clone(),
             entries,
             in_playlists,
-        }
+        })
     }
 }

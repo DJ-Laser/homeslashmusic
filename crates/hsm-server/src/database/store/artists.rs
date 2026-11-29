@@ -191,7 +191,12 @@ impl DatabaseStore {
         }
     }
 
-    pub fn artist_details(&self, id: ArtistId, artist: &ArtistData) -> hsm_ipc::ArtistDetails {
+    pub fn get_artist_details(
+        &self,
+        id: ArtistId,
+    ) -> Result<hsm_ipc::ArtistDetails, MissingDatabaseId> {
+        let artist = self.get_artist(id)?;
+
         let albums = artist
             .derived
             .albums
@@ -242,7 +247,7 @@ impl DatabaseStore {
             })
             .collect();
 
-        hsm_ipc::ArtistDetails {
+        Ok(hsm_ipc::ArtistDetails {
             id: id.into(),
             mbid: artist.mbid,
             sources: artist.locations.iter().cloned().map(Into::into).collect(),
@@ -253,6 +258,6 @@ impl DatabaseStore {
             track_groups,
             songs,
             tracks,
-        }
+        })
     }
 }
