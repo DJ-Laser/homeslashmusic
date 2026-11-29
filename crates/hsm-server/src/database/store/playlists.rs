@@ -228,3 +228,97 @@ impl Lookup {
         self.playlist.insert(location, id);
     }
 }
+
+impl DatabaseStore {
+    pub fn playlist_summary(id: PlaylistId, playlist: &PlaylistData) -> hsm_ipc::PlaylistSummary {
+        hsm_ipc::PlaylistSummary {
+            id: id.into(),
+            provider: playlist.provider.clone().into(),
+            source: playlist.location.clone().into(),
+            title: playlist.title.clone(),
+            genres: playlist.genres.clone(),
+        }
+    }
+
+    pub fn playlist_details(
+        &self,
+        id: PlaylistId,
+        playlist: &PlaylistData,
+    ) -> hsm_ipc::PlaylistDetails {
+        let entries = playlist
+            .entries
+            .iter()
+            .filter_map(|entry| match *entry {
+                PlaylistEntry::Track(track_id) => self
+                    .get_track(track_id)
+                    .inspect_err(|err| {
+                        error!("Failed to resolve track entry for playlist {id}: {err}");
+                    })
+                    .ok()
+                    .map(|track| {
+                        hsm_ipc::PlaylistEntry::Track(self.track_summary(track_id, track))
+                    }),
+                PlaylistEntry::TrackGroup(group_id) => self
+                    .get_track_group(group_id)
+                    .inspect_err(|err| {
+                        error!("Failed to resolve track group entry for playlist {id}: {err}");
+                    })
+                    .ok()
+                    .map(|group| {
+                        hsm_ipc::PlaylistEntry::TrackGroup(
+                            self.track_group_summary(group_id, group),
+                        )
+                    }),
+                PlaylistEntry::Song(song_id) => self
+                    .get_song(song_id)
+                    .inspect_err(|err| {
+                        error!("Failed to resolve song entry for playlist {id}: {err}");
+                    })
+                    .ok()
+                    .map(|song| hsm_ipc::PlaylistEntry::Song(Self::song_summary(song_id, song))),
+                PlaylistEntry::Album(album_id) => self
+                    .get_album(album_id)
+                    .inspect_err(|err| {
+                        error!("Failed to resolve album entry for playlist {id}: {err}");
+                    })
+                    .ok()
+                    .map(|album| {
+                        hsm_ipc::PlaylistEntry::Album(Self::album_summary(album_id, album))
+                    }),
+                PlaylistEntry::Playlist(child_id) => self
+                    .get_playlist(child_id)
+                    .inspect_err(|err| {
+                        error!("Failed to resolve playlist entry for playlist {id}: {err}");
+                    })
+                    .ok()
+                    .map(|child| {
+                        hsm_ipc::PlaylistEntry::Playlist(Self::playlist_summary(child_id, child))
+                    }),
+            })
+            .collect();
+
+        let in_playlists = playlist
+            .derived
+            .in_playlists
+            .iter()
+            .filter_map(|&parent_id| {
+                self.get_playlist(parent_id)
+                    .inspect_err(|err| {
+                        error!("Failed to resolve parent playlist for playlist {id}: {err}");
+                    })
+                    .ok()
+                    .map(|parent| Self::playlist_summary(parent_id, parent))
+            })
+            .collect();
+
+        hsm_ipc::PlaylistDetails {
+            id: id.into(),
+            provider: playlist.provider.clone().into(),
+            source: playlist.location.clone().into(),
+            title: playlist.title.clone(),
+            genres: playlist.genres.clone(),
+            entries,
+            in_playlists,
+        }
+    }
+}

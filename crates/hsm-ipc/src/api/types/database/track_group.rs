@@ -2,23 +2,19 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{AlbumId, AlbumSummary, ArtistCredit, PlaylistSummary, ProviderId, TrackSummary};
+use crate::{
+    AlbumId, AlbumSummary, ArtistCredit, EntitySource, PlaylistSummary, ProviderId, TrackSummary,
+};
 
 /// The databse identifier for a `TrackGroup`
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrackGroupId(pub u64);
 
-/// The location describes where to find a track group's tracks
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum TrackGroupSource {
-    LocalTags,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TrackGroupSummary {
     pub id: TrackGroupId,
     pub provider: ProviderId,
-    pub source: TrackGroupSource,
+    pub source: EntitySource,
 
     pub title: String,
     pub track_count: Option<u32>,
@@ -31,7 +27,7 @@ pub struct TrackGroupSummary {
 pub struct TrackGroupDetails {
     pub id: TrackGroupId,
     pub provider: ProviderId,
-    pub source: TrackGroupSource,
+    pub source: EntitySource,
 
     pub title: String,
     pub track_count: Option<u32>,

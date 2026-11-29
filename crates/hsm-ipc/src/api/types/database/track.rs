@@ -3,24 +3,19 @@ use std::{collections::HashMap, time::Duration};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    ArtistCredit, PlaylistSummary, ProviderId, SongId, SongSummary, TrackGroupId, TrackGroupSummary,
+    ArtistCredit, EntitySource, PlaylistSummary, ProviderId, SongId, SongSummary, TrackGroupId,
+    TrackGroupSummary,
 };
 
 /// The databse identifier for a `Track`
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrackId(pub u64);
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[non_exhaustive]
-pub enum TrackSource {
-    LocalFile(String),
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TrackSummary {
     pub id: TrackId,
     pub provider: ProviderId,
-    pub source: TrackSource,
+    pub source: EntitySource,
 
     pub title: String,
     pub length: Duration,
@@ -35,7 +30,7 @@ pub struct TrackSummary {
 pub struct TrackDetails {
     pub id: TrackId,
     pub provider: ProviderId,
-    pub source: TrackSource,
+    pub source: EntitySource,
 
     pub title: String,
     pub length: Duration,

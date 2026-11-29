@@ -1,6 +1,7 @@
 use std::{collections::HashMap, num::NonZeroU32, sync::LazyLock, time::Duration};
 
 use governor::{Jitter, Quota, RateLimiter};
+use hsm_ipc::SongRelationship;
 use musicbrainz_rs::{
     Fetch, FetchQuery,
     entity::{
@@ -19,7 +20,6 @@ use crate::database::{
     store::{
         AlbumData, AlbumId, ArtistCredit, ArtistCreditItem, ArtistData, ArtistId, DatabaseStore,
         DerivedAlbumData, DerivedArtistData, DerivedSongData, MusicBrainzId, SongData, SongId,
-        SongRelationship,
     },
 };
 

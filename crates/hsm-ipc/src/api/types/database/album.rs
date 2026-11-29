@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{ArtistCredit, MusicBrainzId, PlaylistSummary, TrackGroupDetails};
+use crate::{ArtistCredit, MusicBrainzId, PlaylistSummary, TrackGroupSummary};
 
 /// The databse identifier for an `Album`
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,7 +30,7 @@ pub struct AlbumDetails {
     pub artists: Option<ArtistCredit>,
 
     /// Track groups with audio for this album across providers
-    pub track_groups: Vec<TrackGroupDetails>,
+    pub track_groups: Vec<TrackGroupSummary>,
     pub in_playlists: Vec<PlaylistSummary>,
 }
 

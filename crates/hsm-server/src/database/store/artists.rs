@@ -1,8 +1,6 @@
-use std::{
-    fmt::{Display, Write as _},
-    mem, slice,
-};
+use std::{fmt::Display, mem};
 
+use hsm_ipc::ArtistSummary;
 use log::error;
 use serde::{Deserialize, Serialize};
 
@@ -13,93 +11,6 @@ use crate::database::{
         TrackId,
     },
 };
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ArtistCreditItem {
-    pub id: Option<ArtistId>,
-    pub name: String,
-    pub join_phrase: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum ArtistCredit {
-    Rich(Vec<ArtistCreditItem>),
-    Simple {
-        text: Option<String>,
-        ids: Vec<ArtistId>,
-    },
-}
-
-impl ArtistCredit {
-    pub fn new(text: Option<String>, ids: Vec<ArtistId>) -> Self {
-        let Some(text) = text else {
-            return Self::Simple { text, ids };
-        };
-
-        if ids.len() == 1 {
-            return Self::Rich(vec![ArtistCreditItem {
-                id: Some(*ids.first().expect("Len > 0")),
-                name: text,
-                join_phrase: String::new(),
-            }]);
-        }
-
-        Self::Simple {
-            text: Some(text),
-            ids,
-        }
-    }
-
-    pub fn ids(&self) -> impl Iterator<Item = &ArtistId> {
-        enum IdsIter<'a> {
-            Rich(slice::Iter<'a, ArtistCreditItem>),
-            Simple(slice::Iter<'a, ArtistId>),
-        }
-
-        impl<'a> Iterator for IdsIter<'a> {
-            type Item = &'a ArtistId;
-
-            fn next(&mut self) -> Option<Self::Item> {
-                match self {
-                    IdsIter::Simple(iter) => iter.next(),
-                    IdsIter::Rich(iter) => loop {
-                        let item = iter.next()?;
-
-                        if let Some(id) = &item.id {
-                            return Some(id);
-                        }
-                    },
-                }
-            }
-
-            fn size_hint(&self) -> (usize, Option<usize>) {
-                match self {
-                    IdsIter::Simple(iter) => iter.size_hint(),
-                    IdsIter::Rich(iter) => iter.size_hint(),
-                }
-            }
-        }
-
-        match self {
-            ArtistCredit::Simple { text: _, ids } => IdsIter::Simple(ids.iter()),
-            ArtistCredit::Rich(items) => IdsIter::Rich(items.iter()),
-        }
-    }
-
-    pub fn text(&self) -> Option<String> {
-        match self {
-            ArtistCredit::Simple { text, ids: _ } => text.clone(),
-            ArtistCredit::Rich(items) => {
-                let mut text = String::new();
-                for item in items {
-                    write!(&mut text, "{}{}", item.name, item.join_phrase).ok()?;
-                }
-
-                Some(text)
-            }
-        }
-    }
-}
 
 slotmap::new_key_type! {
     pub struct ArtistId;
@@ -264,6 +175,84 @@ impl Lookup {
 
         for location in locations {
             self.artist_by_location.insert(location.clone(), id);
+        }
+    }
+}
+
+impl DatabaseStore {
+    pub fn artist_summary(id: ArtistId, artist: &ArtistData) -> hsm_ipc::ArtistSummary {
+        ArtistSummary {
+            id: id.into(),
+            mbid: artist.mbid,
+            sources: artist.locations.iter().map(|l| l.clone().into()).collect(),
+            name: artist.name.clone(),
+            sort_name: artist.sort_name.clone(),
+            genres: artist.genres.clone(),
+        }
+    }
+
+    pub fn artist_details(&self, id: ArtistId, artist: &ArtistData) -> hsm_ipc::ArtistDetails {
+        let albums = artist
+            .derived
+            .albums
+            .iter()
+            .filter_map(|&album_id| {
+                self.get_album(album_id)
+                    .inspect_err(|err| error!("Failed to resolve album for artist {id}: {err}"))
+                    .ok()
+                    .map(|album| Self::album_summary(album_id, album))
+            })
+            .collect();
+
+        let track_groups = artist
+            .derived
+            .track_groups
+            .iter()
+            .filter_map(|&group_id| {
+                self.get_track_group(group_id)
+                    .inspect_err(|err| {
+                        error!("Failed to resolve track group for artist {id}: {err}");
+                    })
+                    .ok()
+                    .map(|group| self.track_group_summary(group_id, group))
+            })
+            .collect();
+
+        let songs = artist
+            .derived
+            .songs
+            .iter()
+            .filter_map(|&song_id| {
+                self.get_song(song_id)
+                    .inspect_err(|err| error!("Failed to resolve song for artist {id}: {err}"))
+                    .ok()
+                    .map(|song| Self::song_summary(song_id, song))
+            })
+            .collect();
+
+        let tracks = artist
+            .derived
+            .tracks
+            .iter()
+            .filter_map(|&track_id| {
+                self.get_track(track_id)
+                    .inspect_err(|err| error!("Failed to resolve track for artist {id}: {err}"))
+                    .ok()
+                    .map(|track| self.track_summary(track_id, track))
+            })
+            .collect();
+
+        hsm_ipc::ArtistDetails {
+            id: id.into(),
+            mbid: artist.mbid,
+            sources: artist.locations.iter().cloned().map(Into::into).collect(),
+            name: artist.name.clone(),
+            sort_name: artist.sort_name.clone(),
+            genres: artist.genres.clone(),
+            albums,
+            track_groups,
+            songs,
+            tracks,
         }
     }
 }

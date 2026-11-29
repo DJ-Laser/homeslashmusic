@@ -1,9 +1,9 @@
 mod albums;
+mod artist_credit;
 mod artists;
-mod insertion;
-mod ipc;
 mod mbid;
 mod playlists;
+mod queue;
 mod search;
 mod songs;
 mod track_groups;
@@ -12,10 +12,15 @@ mod tracks;
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
-use slotmap::DenseSlotMap;
+use slotmap::{DenseSlotMap, Key as _};
 use thiserror::Error;
 
+use crate::database::sources::{
+    ArtistLocation, PlaylistLocation, ProviderId, TrackGroupLocation, TrackLocation, UpdateState,
+};
+
 pub use albums::*;
+pub use artist_credit::*;
 pub use artists::*;
 pub use mbid::*;
 pub use playlists::*;
@@ -24,9 +29,28 @@ pub use songs::*;
 pub use track_groups::*;
 pub use tracks::*;
 
-use crate::database::sources::{
-    ArtistLocation, PlaylistLocation, ProviderId, TrackGroupLocation, TrackLocation, UpdateState,
-};
+macro_rules! key_ipc_impls {
+    ($name:ident) => {
+        impl From<hsm_ipc::$name> for $name {
+            fn from(value: hsm_ipc::$name) -> Self {
+                slotmap::KeyData::from_ffi(value.0).into()
+            }
+        }
+
+        impl From<$name> for hsm_ipc::$name {
+            fn from(value: $name) -> Self {
+                hsm_ipc::$name(value.data().as_ffi())
+            }
+        }
+    };
+}
+
+key_ipc_impls!(TrackId);
+key_ipc_impls!(TrackGroupId);
+key_ipc_impls!(SongId);
+key_ipc_impls!(AlbumId);
+key_ipc_impls!(ArtistId);
+key_ipc_impls!(PlaylistId);
 
 #[derive(Error, Debug)]
 pub enum MissingDatabaseId {

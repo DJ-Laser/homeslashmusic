@@ -1,8 +1,8 @@
-use std::{collections::HashMap, time::Duration};
+use std::{collections::HashMap, fmt::Display, time::Duration};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{ArtistCredit, MusicBrainzId, PlaylistSummary, TrackDetails};
+use crate::{ArtistCredit, MusicBrainzId, PlaylistSummary, TrackSummary};
 
 /// The databse identifier for a `Song`
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -14,6 +14,17 @@ pub enum SongRelationship {
     Mashup,
     DjMix,
     Compilation,
+}
+
+impl Display for SongRelationship {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            SongRelationship::Remix => f.write_str("Remix"),
+            SongRelationship::Mashup => f.write_str("Mashup"),
+            SongRelationship::DjMix => f.write_str("DJ-Mix"),
+            SongRelationship::Compilation => f.write_str("Compilation"),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -40,7 +51,7 @@ pub struct SongDetails {
     pub genres: Vec<String>,
 
     /// Playable tracks with audio for this song across providers
-    pub tracks: Vec<TrackDetails>,
+    pub tracks: Vec<TrackSummary>,
     /// Outgoing relationships (e.g., remixes/samples/compiles)
     pub relationships: HashMap<SongRelationship, Vec<SongSummary>>,
     /// Incoming relationships (songs that remix/compile this song)

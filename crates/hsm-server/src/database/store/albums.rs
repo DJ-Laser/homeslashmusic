@@ -137,3 +137,55 @@ impl Lookup {
         self.album.insert(mbid, id);
     }
 }
+
+impl DatabaseStore {
+    pub fn album_summary(id: AlbumId, album: &AlbumData) -> hsm_ipc::AlbumSummary {
+        hsm_ipc::AlbumSummary {
+            id: id.into(),
+            mbid: album.mbid,
+            title: album.title.clone(),
+            date: album.date.clone(),
+            genres: album.genres.clone(),
+            artists: album.artists.clone().into(),
+        }
+    }
+
+    pub fn album_details(&self, id: AlbumId, album: &AlbumData) -> hsm_ipc::AlbumDetails {
+        let track_groups = album
+            .derived
+            .track_groups
+            .iter()
+            .filter_map(|&group_id| {
+                self.get_track_group(group_id)
+                    .inspect_err(|err| {
+                        error!("Failed to resolve track group for album {id}: {err}");
+                    })
+                    .ok()
+                    .map(|group| self.track_group_summary(group_id, group))
+            })
+            .collect();
+
+        let in_playlists = album
+            .derived
+            .in_playlists
+            .iter()
+            .filter_map(|&playlist_id| {
+                self.get_playlist(playlist_id)
+                    .inspect_err(|err| error!("Failed to resolve playlist for album {id}: {err}"))
+                    .ok()
+                    .map(|playlist| Self::playlist_summary(playlist_id, playlist))
+            })
+            .collect();
+
+        hsm_ipc::AlbumDetails {
+            id: id.into(),
+            mbid: album.mbid,
+            title: album.title.clone(),
+            date: album.date.clone(),
+            genres: album.genres.clone(),
+            artists: album.artists.clone().into(),
+            track_groups,
+            in_playlists,
+        }
+    }
+}

@@ -187,3 +187,87 @@ impl Lookup {
         self.track_group.insert(location, id);
     }
 }
+
+impl DatabaseStore {
+    pub fn track_group_summary(
+        &self,
+        id: TrackGroupId,
+        track_group: &TrackGroupData,
+    ) -> hsm_ipc::TrackGroupSummary {
+        let album = track_group.album.and_then(|album_id| {
+            self.get_album(album_id)
+                .inspect_err(|err| error!("Failed to resolve album for track {id}: {err}"))
+                .ok()
+                .map(|album| (album_id.into(), album.title.clone()))
+        });
+
+        hsm_ipc::TrackGroupSummary {
+            id: id.into(),
+            provider: track_group.provider.clone().into(),
+            source: track_group.location.clone().into(),
+            title: track_group.title.clone(),
+            track_count: track_group.track_count,
+            artists: track_group.artists.clone().into(),
+            album,
+        }
+    }
+
+    pub fn track_group_details(
+        &self,
+        id: TrackGroupId,
+        track_group: &TrackGroupData,
+    ) -> hsm_ipc::TrackGroupDetails {
+        let album = track_group.album.and_then(|album_id| {
+            self.get_album(album_id)
+                .inspect_err(|err| error!("Failed to resolve album for track group {id}: {err}"))
+                .ok()
+                .map(|album| Self::album_summary(album_id, album))
+        });
+
+        let mut tracks: Vec<_> = track_group
+            .derived
+            .tracks
+            .iter()
+            .filter_map(|&track_id| {
+                self.get_track(track_id)
+                    .inspect_err(|err| {
+                        error!("Failed to resolve track for track group {id}: {err}");
+                    })
+                    .ok()
+                    .map(|track| self.track_summary(track_id, track))
+            })
+            .collect();
+        tracks.sort_by(|a, b| {
+            a.track_number
+                .unwrap_or(u32::MAX)
+                .cmp(&b.track_number.unwrap_or(u32::MAX))
+                .then_with(|| a.title.cmp(&b.title))
+        });
+
+        let in_playlists = track_group
+            .derived
+            .in_playlists
+            .iter()
+            .filter_map(|&playlist_id| {
+                self.get_playlist(playlist_id)
+                    .inspect_err(|err| {
+                        error!("Failed to resolve playlist for track group {id}: {err}");
+                    })
+                    .ok()
+                    .map(|playlist| Self::playlist_summary(playlist_id, playlist))
+            })
+            .collect();
+
+        hsm_ipc::TrackGroupDetails {
+            id: id.into(),
+            provider: track_group.provider.clone().into(),
+            source: track_group.location.clone().into(),
+            title: track_group.title.clone(),
+            track_count: track_group.track_count,
+            artists: track_group.artists.clone().into(),
+            album,
+            tracks,
+            in_playlists,
+        }
+    }
+}

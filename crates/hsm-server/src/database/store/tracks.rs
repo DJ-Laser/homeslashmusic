@@ -250,3 +250,74 @@ impl Lookup {
         self.track.insert(location, id);
     }
 }
+
+impl DatabaseStore {
+    pub fn track_summary(&self, id: TrackId, track: &TrackData) -> hsm_ipc::TrackSummary {
+        let song = track.song.and_then(|song_id| {
+            self.get_song(song_id)
+                .inspect_err(|err| error!("Failed to resolve song for track {id}: {err}"))
+                .ok()
+                .map(|song| (song_id.into(), song.title.clone()))
+        });
+
+        let track_group = track.track_group.and_then(|track_group_id| {
+            self.get_track_group(track_group_id)
+                .inspect_err(|err| error!("Failed to resolve track group for track {id}: {err}"))
+                .ok()
+                .map(|track_group| (track_group_id.into(), track_group.title.clone()))
+        });
+
+        hsm_ipc::TrackSummary {
+            id: id.into(),
+            provider: track.provider.clone().into(),
+            source: track.location.clone().into(),
+            title: track.title.clone(),
+            length: track.length,
+            artists: track.artists.clone().into(),
+            song,
+            track_number: track.track_number,
+            track_group,
+        }
+    }
+
+    pub fn track_details(&self, id: TrackId, track: &TrackData) -> hsm_ipc::TrackDetails {
+        let song = track.song.and_then(|song_id| {
+            self.get_song(song_id)
+                .inspect_err(|err| error!("Failed to resolve song for track {id}: {err}"))
+                .ok()
+                .map(|song| Self::song_summary(song_id, song))
+        });
+
+        let track_group = track.track_group.and_then(|track_group_id| {
+            self.get_track_group(track_group_id)
+                .inspect_err(|err| error!("Failed to resolve track group for track {id}: {err}"))
+                .ok()
+                .map(|track_group| self.track_group_summary(track_group_id, track_group))
+        });
+
+        let in_playlists = track
+            .derived
+            .in_playlists
+            .iter()
+            .filter_map(|&playlist_id| {
+                self.get_playlist(playlist_id)
+                    .inspect_err(|err| error!("Failed to resolve playlist for track {id}: {err}"))
+                    .ok()
+                    .map(|playlist| Self::playlist_summary(playlist_id, playlist))
+            })
+            .collect();
+
+        hsm_ipc::TrackDetails {
+            id: id.into(),
+            provider: track.provider.clone().into(),
+            source: track.location.clone().into(),
+            title: track.title.clone(),
+            length: track.length,
+            artists: track.artists.clone().into(),
+            song,
+            track_number: track.track_number,
+            track_group,
+            in_playlists,
+        }
+    }
+}

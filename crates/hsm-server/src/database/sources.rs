@@ -36,6 +36,12 @@ impl Display for ProviderId {
     }
 }
 
+impl From<ProviderId> for hsm_ipc::ProviderId {
+    fn from(value: ProviderId) -> Self {
+        Self(value.0)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum TrackLocation {
     LocalFile(PathBuf),
@@ -45,6 +51,17 @@ impl Display for TrackLocation {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             TrackLocation::LocalFile(path) => write!(f, "{}", path.display()),
+        }
+    }
+}
+
+impl From<TrackLocation> for hsm_ipc::EntitySource {
+    fn from(value: TrackLocation) -> Self {
+        match value {
+            TrackLocation::LocalFile(_) => hsm_ipc::EntitySource {
+                source_name: "Local File".into(),
+                url: None,
+            },
         }
     }
 }
@@ -72,6 +89,17 @@ impl Display for TrackGroupLocation {
     }
 }
 
+impl From<TrackGroupLocation> for hsm_ipc::EntitySource {
+    fn from(value: TrackGroupLocation) -> Self {
+        match value {
+            TrackGroupLocation::LocalTags { .. } => hsm_ipc::EntitySource {
+                source_name: "Local Files".into(),
+                url: None,
+            },
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ArtistLocation {
     LocalTags { name: String },
@@ -87,6 +115,17 @@ impl Display for ArtistLocation {
     }
 }
 
+impl From<ArtistLocation> for hsm_ipc::EntitySource {
+    fn from(value: ArtistLocation) -> Self {
+        match value {
+            ArtistLocation::LocalTags { .. } => hsm_ipc::EntitySource {
+                source_name: "Local Files".into(),
+                url: None,
+            },
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum PlaylistLocation {
     LocalFile(PathBuf),
@@ -96,6 +135,17 @@ impl Display for PlaylistLocation {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             PlaylistLocation::LocalFile(path) => write!(f, "{}", path.display()),
+        }
+    }
+}
+
+impl From<PlaylistLocation> for hsm_ipc::EntitySource {
+    fn from(value: PlaylistLocation) -> Self {
+        match value {
+            PlaylistLocation::LocalFile(_) => hsm_ipc::EntitySource {
+                source_name: "Local File".into(),
+                url: None,
+            },
         }
     }
 }

@@ -1,4 +1,5 @@
 use hsm_ipc::{InsertItem, QueuedTrackMetadata};
+use log::error;
 use thiserror::Error;
 
 use crate::{
@@ -22,20 +23,29 @@ impl DatabaseStore {
     fn queue_metadata(&self, track_id: TrackId) -> Result<InsertTrackData, MissingDatabaseId> {
         let track = self.get_track(track_id)?;
 
-        let track_group = track
-            .track_group
-            .map(|track_group_id| self.get_track_group(track_group_id))
-            .transpose()?;
+        let track_group = track.track_group.and_then(|track_group_id| {
+            self.get_track_group(track_group_id)
+                .inspect_err(|err| {
+                    error!("Failed to resolve track group for track {track_id}: {err}");
+                })
+                .ok()
+        });
 
         let album = track_group
             .and_then(|track_group| track_group.album)
-            .map(|album_id| self.get_album(album_id))
-            .transpose()?;
+            .and_then(|album_id| {
+                self.get_album(album_id)
+                    .inspect_err(|err| {
+                        error!("Failed to resolve album for track {track_id}: {err}");
+                    })
+                    .ok()
+            });
 
-        let song = track
-            .song
-            .map(|song_id| self.get_song(song_id))
-            .transpose()?;
+        let song = track.song.and_then(|song_id| {
+            self.get_song(song_id)
+                .inspect_err(|err| error!("Failed to resolve song for track {track_id}: {err}"))
+                .ok()
+        });
 
         let artists = song.map_or_else(
             || track.artists.clone().into(),

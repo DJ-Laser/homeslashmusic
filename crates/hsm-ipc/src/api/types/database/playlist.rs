@@ -2,17 +2,11 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{AlbumSummary, ProviderId, SongSummary, TrackGroupSummary, TrackSummary};
+use crate::{AlbumSummary, EntitySource, ProviderId, SongSummary, TrackGroupSummary, TrackSummary};
 
 /// The databse identifier for a `Playlist`
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlaylistId(pub u64);
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[non_exhaustive]
-pub enum PlaylistSource {
-    LocalFile(String),
-}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum PlaylistEntry {
@@ -27,7 +21,7 @@ pub enum PlaylistEntry {
 pub struct PlaylistSummary {
     pub id: PlaylistId,
     pub provider: ProviderId,
-    pub source: PlaylistSource,
+    pub source: EntitySource,
 
     pub title: String,
     pub genres: Vec<String>,
@@ -37,7 +31,7 @@ pub struct PlaylistSummary {
 pub struct PlaylistDetails {
     pub id: PlaylistId,
     pub provider: ProviderId,
-    pub source: PlaylistSource,
+    pub source: EntitySource,
 
     pub title: String,
     pub genres: Vec<String>,
