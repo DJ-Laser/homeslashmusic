@@ -9,7 +9,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use log::info;
+use log::{info, warn};
 use serde::{Deserialize, Serialize};
 use smol::Executor;
 
@@ -38,6 +38,12 @@ impl Display for ProviderId {
 
 impl From<ProviderId> for hsm_ipc::ProviderId {
     fn from(value: ProviderId) -> Self {
+        Self(value.0)
+    }
+}
+
+impl From<hsm_ipc::ProviderId> for ProviderId {
+    fn from(value: hsm_ipc::ProviderId) -> Self {
         Self(value.0)
     }
 }
@@ -174,28 +180,59 @@ pub async fn update_source(ctx: UpdateContext, source: SourceConfig) {
     }
 }
 
-pub async fn update_sources(executor: Arc<Executor<'static>>, handle: DatabaseHandle) {
+pub async fn update_sources(
+    executor: Arc<Executor<'static>>,
+    handle: DatabaseHandle,
+    update_providers: Option<Vec<ProviderId>>,
+) {
     info!("Starting database update");
 
     let providers = handle.read_config(|config| config.providers.clone());
 
     let state = Arc::new(Mutex::new(UpdateState::default()));
+    let mut provider_update_state = update_providers.map(|update_providers| {
+        (
+            update_providers.into_iter().collect::<HashSet<_>>(),
+            Vec::new(),
+        )
+    });
 
     for (name, ProviderConfig { sources }) in providers {
+        let provider = ProviderId(name.clone());
+
+        if let Some((providers_to_update, tracked_providers)) = &mut provider_update_state {
+            if let Some(provider) = providers_to_update.take(&provider) {
+                tracked_providers.push(provider);
+            } else {
+                continue;
+            }
+        }
+
         info!("Updating sources for provider {name}");
-        let ctx = UpdateContext::new(
-            ProviderId(name.clone()),
-            executor.clone(),
-            handle.clone(),
-            state.clone(),
-        );
+        let ctx = UpdateContext::new(provider, executor.clone(), handle.clone(), state.clone());
 
         for source in sources {
             update_source(ctx.clone(), source).await;
         }
     }
 
-    let final_state = std::mem::take(&mut *state.lock().unwrap());
+    let mut final_state = std::mem::take(&mut *state.lock().unwrap());
+
+    if let Some((remaining_to_update, tracked_providers)) = provider_update_state {
+        if !remaining_to_update.is_empty() {
+            warn!(
+                "Unknown providers requested for update: {}",
+                remaining_to_update
+                    .into_iter()
+                    .map(|p| p.0)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+        }
+
+        final_state.updated_providers = Some(tracked_providers);
+    }
+
     handle.write_db(|db| db.purge_post_update(&final_state));
 
     info!("Finished database update");

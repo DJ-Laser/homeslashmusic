@@ -337,7 +337,20 @@ impl RequestHandler for AppHandle {
         let executor = self.executor.clone();
         let handle = self.database.clone();
         self.executor
-            .spawn(async move { handle.update(executor).await })
+            .spawn(async move { handle.update(executor, None).await })
+            .detach();
+
+        Ok(())
+    }
+
+    async fn handle_update_providers(
+        &self,
+        requests::UpdateProviders(providers): requests::UpdateProviders,
+    ) -> Result<(), hsm_ipc::Error> {
+        let executor = self.executor.clone();
+        let handle = self.database.clone();
+        self.executor
+            .spawn(async move { handle.update(executor, Some(providers)).await })
             .detach();
 
         Ok(())
@@ -345,58 +358,58 @@ impl RequestHandler for AppHandle {
 
     async fn handle_get_providers(
         &self,
-        request: requests::GetProviders,
+        _request: requests::GetProviders,
     ) -> Result<Vec<ProviderId>, hsm_ipc::Error> {
-        todo!()
+        Ok(self.database.get_providers())
     }
 
     async fn handle_search(
         &self,
-        requests::Search(search_query): requests::Search,
+        requests::Search(query): requests::Search,
     ) -> Result<Vec<SearchResult>, hsm_ipc::Error> {
-        todo!()
+        Ok(self.database.search_general(&query))
     }
 
     async fn handle_search_tracks(
         &self,
-        request: requests::SearchTracks,
+        requests::SearchTracks(query): requests::SearchTracks,
     ) -> Result<Vec<TrackSummary>, hsm_ipc::Error> {
-        todo!()
+        Ok(self.database.search_tracks(&query))
     }
 
     async fn handle_search_track_groups(
         &self,
-        request: requests::SearchTrackGroups,
+        requests::SearchTrackGroups(query): requests::SearchTrackGroups,
     ) -> Result<Vec<TrackGroupSummary>, hsm_ipc::Error> {
-        todo!()
+        Ok(self.database.search_track_groups(&query))
     }
 
     async fn handle_search_songs(
         &self,
-        request: requests::SearchSongs,
+        requests::SearchSongs(query): requests::SearchSongs,
     ) -> Result<Vec<SongSummary>, hsm_ipc::Error> {
-        todo!()
+        Ok(self.database.search_songs(&query))
     }
 
     async fn handle_search_albums(
         &self,
-        request: requests::SearchAlbums,
+        requests::SearchAlbums(query): requests::SearchAlbums,
     ) -> Result<Vec<AlbumSummary>, hsm_ipc::Error> {
-        todo!()
+        Ok(self.database.search_albums(&query))
     }
 
     async fn handle_search_artists(
         &self,
-        request: requests::SearchArtists,
+        requests::SearchArtists(query): requests::SearchArtists,
     ) -> Result<Vec<ArtistSummary>, hsm_ipc::Error> {
-        todo!()
+        Ok(self.database.search_artists(&query))
     }
 
     async fn handle_search_playlists(
         &self,
-        request: requests::SearchPlaylists,
+        requests::SearchPlaylists(query): requests::SearchPlaylists,
     ) -> Result<Vec<PlaylistSummary>, hsm_ipc::Error> {
-        todo!()
+        Ok(self.database.search_playlists(&query))
     }
 
     async fn handle_get_track(

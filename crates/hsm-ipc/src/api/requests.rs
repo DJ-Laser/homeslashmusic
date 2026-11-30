@@ -78,6 +78,9 @@ define_requests! {
     /// Start a full database update.
     UpdateDatabase() -> ();
 
+    /// Update a subset of database providers
+    UpdateProviders(Vec<ProviderId>) -> ();
+
     GetProviders() -> Vec<ProviderId>;
 
     Search(GeneralSearchQuery) -> Vec<SearchResult>;

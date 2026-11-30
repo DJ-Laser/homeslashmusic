@@ -8,7 +8,6 @@ use std::{
     sync::{Arc, RwLock},
 };
 
-use hsm_ipc::{AlbumId, ArtistId, PlaylistId, SongId, TrackGroupId, TrackId};
 use log::{error, info, warn};
 use smol::{
     Executor,
@@ -121,38 +120,106 @@ impl DatabaseHandle {
         Ok(())
     }
 
-    pub async fn update(&self, executor: Arc<Executor<'static>>) {
-        sources::update_sources(executor, self.clone()).await;
+    pub fn get_providers(&self) -> Vec<hsm_ipc::ProviderId> {
+        self.read_config(|config| {
+            config
+                .providers
+                .keys()
+                .map(|name| hsm_ipc::ProviderId(name.clone()))
+                .collect()
+        })
     }
 
-    pub fn get_track(&self, id: TrackId) -> Result<hsm_ipc::TrackDetails, MissingDatabaseId> {
+    pub async fn update(
+        &self,
+        executor: Arc<Executor<'static>>,
+        providers: Option<Vec<hsm_ipc::ProviderId>>,
+    ) {
+        sources::update_sources(
+            executor,
+            self.clone(),
+            providers.map(|providers| providers.into_iter().map(Into::into).collect()),
+        )
+        .await;
+    }
+
+    pub fn get_track(
+        &self,
+        id: hsm_ipc::TrackId,
+    ) -> Result<hsm_ipc::TrackDetails, MissingDatabaseId> {
         self.read_db(|db| db.get_track_details(id.into()))
     }
 
     pub fn get_track_group(
         &self,
-        id: TrackGroupId,
+        id: hsm_ipc::TrackGroupId,
     ) -> Result<hsm_ipc::TrackGroupDetails, MissingDatabaseId> {
         self.read_db(|db| db.get_track_group_details(id.into()))
     }
 
-    pub fn get_song(&self, id: SongId) -> Result<hsm_ipc::SongDetails, MissingDatabaseId> {
+    pub fn get_song(&self, id: hsm_ipc::SongId) -> Result<hsm_ipc::SongDetails, MissingDatabaseId> {
         self.read_db(|db| db.get_song_details(id.into()))
     }
 
-    pub fn get_album(&self, id: AlbumId) -> Result<hsm_ipc::AlbumDetails, MissingDatabaseId> {
+    pub fn get_album(
+        &self,
+        id: hsm_ipc::AlbumId,
+    ) -> Result<hsm_ipc::AlbumDetails, MissingDatabaseId> {
         self.read_db(|db| db.get_album_details(id.into()))
     }
 
-    pub fn get_artist(&self, id: ArtistId) -> Result<hsm_ipc::ArtistDetails, MissingDatabaseId> {
+    pub fn get_artist(
+        &self,
+        id: hsm_ipc::ArtistId,
+    ) -> Result<hsm_ipc::ArtistDetails, MissingDatabaseId> {
         self.read_db(|db| db.get_artist_details(id.into()))
     }
 
     pub fn get_playlist(
         &self,
-        id: PlaylistId,
+        id: hsm_ipc::PlaylistId,
     ) -> Result<hsm_ipc::PlaylistDetails, MissingDatabaseId> {
         self.read_db(|db| db.get_playlist_details(id.into()))
+    }
+
+    pub fn search_tracks(&self, query: &hsm_ipc::TrackSearchQuery) -> Vec<hsm_ipc::TrackSummary> {
+        self.read_db(|db| db.search_tracks(query))
+    }
+
+    pub fn search_track_groups(
+        &self,
+        query: &hsm_ipc::TrackGroupSearchQuery,
+    ) -> Vec<hsm_ipc::TrackGroupSummary> {
+        self.read_db(|db| db.search_track_groups(query))
+    }
+
+    pub fn search_songs(&self, query: &hsm_ipc::SongSearchQuery) -> Vec<hsm_ipc::SongSummary> {
+        self.read_db(|db| db.search_songs(query))
+    }
+
+    pub fn search_albums(&self, query: &hsm_ipc::AlbumSearchQuery) -> Vec<hsm_ipc::AlbumSummary> {
+        self.read_db(|db| db.search_albums(query))
+    }
+
+    pub fn search_artists(
+        &self,
+        query: &hsm_ipc::ArtistSearchQuery,
+    ) -> Vec<hsm_ipc::ArtistSummary> {
+        self.read_db(|db| db.search_artists(query))
+    }
+
+    pub fn search_playlists(
+        &self,
+        query: &hsm_ipc::PlaylistSearchQuery,
+    ) -> Vec<hsm_ipc::PlaylistSummary> {
+        self.read_db(|db| db.search_playlists(query))
+    }
+
+    pub fn search_general(
+        &self,
+        query: &hsm_ipc::GeneralSearchQuery,
+    ) -> Vec<hsm_ipc::SearchResult> {
+        self.read_db(|db| db.search_general(query))
     }
 }
 
