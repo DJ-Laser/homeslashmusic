@@ -308,7 +308,6 @@ impl Player {
     pub fn current_track(&self) -> Option<QueuedTrack> {
         self.tracks
             .get_track_at(self.current_track_index.load(Ordering::Acquire))
-            .map(std::convert::Into::into)
     }
 
     pub async fn go_to_track(&self, track_id: QueuedTrackId) -> bool {
@@ -505,8 +504,7 @@ impl Player {
     }
 
     pub fn get_tracks(&self) -> Vec<QueuedTrack> {
-        self.tracks.get_tracks();
-        todo!()
+        self.tracks.get_tracks()
     }
 
     pub fn clear_tracks(&self) {

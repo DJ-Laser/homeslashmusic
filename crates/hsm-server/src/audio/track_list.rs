@@ -62,11 +62,11 @@ pub struct PlayerTrackData {
     pub gain_factors: Arc<TrackGainFactors>,
 }
 
-impl From<PlayerTrackData> for QueuedTrack {
-    fn from(val: PlayerTrackData) -> Self {
+impl From<&PlayerTrackData> for QueuedTrack {
+    fn from(val: &PlayerTrackData) -> Self {
         QueuedTrack {
             id: val.id,
-            metadata: val.metadata,
+            metadata: val.metadata.clone(),
         }
     }
 }
@@ -226,7 +226,7 @@ impl TrackList {
         Some(inner[index].id)
     }
 
-    pub fn get_track_at(&self, index: usize) -> Option<PlayerTrackData> {
+    pub fn get_track_at(&self, index: usize) -> Option<QueuedTrack> {
         let num_tracks = self.len.load(Ordering::Acquire);
 
         if index >= num_tracks {
@@ -234,7 +234,7 @@ impl TrackList {
         }
 
         let inner = self.inner.lock().unwrap();
-        Some(inner[index].clone())
+        Some((&inner[index]).into())
     }
 
     /// Returns `None` if the track list length is zero
@@ -375,10 +375,10 @@ impl TrackList {
         inner.track_list.iter().map(|track| track.id).collect()
     }
 
-    pub fn get_tracks(&self) -> Vec<PlayerTrackData> {
+    pub fn get_tracks(&self) -> Vec<QueuedTrack> {
         let inner = self.inner.lock().unwrap();
 
-        inner.track_list.clone()
+        inner.track_list.iter().map(Into::into).collect()
     }
 
     pub fn update_gain_factors(&self, mut calc: impl FnMut(&ReplayGain) -> (f32, f32)) {
