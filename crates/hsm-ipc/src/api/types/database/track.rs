@@ -1,10 +1,10 @@
-use std::{collections::HashMap, time::Duration};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
 use crate::{
     ArtistCredit, EntitySource, PlaylistSummary, ProviderId, SongId, SongSummary, TrackGroupId,
-    TrackGroupSummary,
+    TrackGroupSummary, search_query,
 };
 
 /// The databse identifier for a `Track`
@@ -42,30 +42,21 @@ pub struct TrackDetails {
     pub in_playlists: Vec<PlaylistSummary>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum TrackFilterKey {
-    #[default]
-    TitleGroupArtist,
-    Title,
-    TrackGroup,
-    Artist,
-    /// If present (including ""), filters for tracks that have an associated song.
-    /// Non-empty strings filter by the associated song's title.
-    Song,
-    Provider,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-
-pub enum TrackSorting {
-    #[default]
-    Unspecified,
-    Title,
-    Provider,
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct TrackSearchQuery {
-    pub filters: HashMap<TrackFilterKey, String>,
-    pub sort: TrackSorting,
+search_query! {
+    query: TrackSearchQuery,
+    output: TrackSummary,
+    filter_key: TrackFilterKey {
+        TitleGroupArtist,
+        Title,
+        TrackGroup,
+        Artist,
+        /// If present (including ""), filters for tracks that have an associated song.
+        /// Non-empty strings filter by the associated song's title.
+        Song,
+        Provider,
+    },
+    sort_key: TrackSortKey {
+        Title,
+        Provider,
+    },
 }

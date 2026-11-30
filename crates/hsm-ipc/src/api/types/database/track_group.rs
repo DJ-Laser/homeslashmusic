@@ -1,9 +1,8 @@
-use std::collections::HashMap;
-
 use serde::{Deserialize, Serialize};
 
 use crate::{
     AlbumId, AlbumSummary, ArtistCredit, EntitySource, PlaylistSummary, ProviderId, TrackSummary,
+    search_query,
 };
 
 /// The databse identifier for a `TrackGroup`
@@ -38,26 +37,18 @@ pub struct TrackGroupDetails {
     pub in_playlists: Vec<PlaylistSummary>,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum TrackGroupFilterKey {
-    #[default]
-    TitleArtist,
-    Title,
-    Artist,
-    Album,
-    Provider,
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum TrackGroupSorting {
-    #[default]
-    Unspecified,
-    Title,
-    Provider,
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct TrackGroupSearchQuery {
-    pub filters: HashMap<TrackGroupFilterKey, String>,
-    pub sort: TrackGroupSorting,
+search_query! {
+    query: TrackGroupSearchQuery,
+    output: TrackGroupSummary,
+    filter_key: TrackGroupFilterKey {
+        TitleArtist,
+        Title,
+        Artist,
+        Album,
+        Provider,
+    },
+    sort_key: TrackGroupSortKey {
+        Title,
+        Provider,
+    },
 }

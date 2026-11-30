@@ -2,7 +2,7 @@ use std::{collections::HashMap, fmt::Display, time::Duration};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{ArtistCredit, MusicBrainzId, PlaylistSummary, TrackSummary};
+use crate::{ArtistCredit, MusicBrainzId, PlaylistSummary, TrackSummary, search_query};
 
 /// The databse identifier for a `Song`
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -59,28 +59,20 @@ pub struct SongDetails {
     pub in_playlists: Vec<PlaylistSummary>,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum SongFilterKey {
-    #[default]
-    TitleArtist,
-    Title,
-    Artist,
-    Genre,
-    /// If present (including ""), filters for songs that have playable tracks.
-    /// Non-empty strings filter by the associated track's provider.
-    Provider,
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum SongSorting {
-    #[default]
-    Unspecified,
-    Title,
-    Date,
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct SongSearchQuery {
-    pub filters: HashMap<SongFilterKey, String>,
-    pub sort: SongSorting,
+search_query! {
+    query: SongSearchQuery,
+    output: SongSummary,
+    filter_key: SongFilterKey {
+        TitleArtist,
+        Title,
+        Artist,
+        Genre,
+        /// If present (including ""), filters for songs that have playable tracks.
+        /// Non-empty strings filter by the associated track's provider.
+        Provider,
+    },
+    sort_key: SongSortKey {
+        Title,
+        Date,
+    },
 }

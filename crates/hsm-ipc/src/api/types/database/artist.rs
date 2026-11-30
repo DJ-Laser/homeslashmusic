@@ -1,9 +1,8 @@
-use std::collections::HashMap;
-
 use serde::{Deserialize, Serialize};
 
 use crate::{
     AlbumSummary, EntitySource, MusicBrainzId, SongSummary, TrackGroupSummary, TrackSummary,
+    search_query,
 };
 
 /// The databse identifier for an `Artist`
@@ -41,25 +40,17 @@ pub struct ArtistDetails {
     pub albums: Vec<AlbumSummary>,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum ArtistFilterKey {
-    #[default]
-    Name,
-    Genre,
-    /// If present (including ""), filters for artists that have playable tracks/groups.
-    /// Non-empty strings filter by the associated track/group's provider.
-    Provider,
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum ArtistSorting {
-    #[default]
-    Unspecified,
-    Name,
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct ArtistSearchQuery {
-    pub filters: HashMap<ArtistFilterKey, String>,
-    pub sort: ArtistSorting,
+search_query! {
+    query: ArtistSearchQuery,
+    output: ArtistSummary,
+    filter_key: ArtistFilterKey {
+        Name,
+        Genre,
+        /// If present (including ""), filters for artists that have playable tracks/groups.
+        /// Non-empty strings filter by the associated track/group's provider.
+        Provider,
+    },
+    sort_key: ArtistSortKey {
+        Name,
+    },
 }

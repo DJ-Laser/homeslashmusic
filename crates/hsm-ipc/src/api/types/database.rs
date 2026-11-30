@@ -5,11 +5,9 @@ mod song;
 mod track;
 mod track_group;
 
-use std::{collections::HashMap, fmt::Display, slice, str::FromStr};
+use std::{fmt::Display, hash::Hash, slice, str::FromStr};
 
 use serde::{Deserialize, Serialize};
-
-use crate::InsertItem;
 
 pub use album::*;
 pub use artist::*;
@@ -18,8 +16,14 @@ pub use song::*;
 pub use track::*;
 pub use track_group::*;
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct ProviderId(pub String);
+
+impl ProviderId {
+    pub fn name(&self) -> &str {
+        &self.0
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EntitySource {
@@ -126,58 +130,5 @@ impl Display for ArtistCredit {
         }
 
         Ok(())
-    }
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum GeneralFilterKey {
-    /// Matches title/name, artist, or album/group depending on entity type
-    #[default]
-    Any,
-    Title,
-    Artist,
-    Genre,
-    /// If present (including ""), filters for entities that have playable tracks/groups.
-    /// Non-empty strings filter by the associated track/group's provider.
-    Provider,
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum GeneralSorting {
-    #[default]
-    Unspecified,
-    Title,
-    Provider,
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct GeneralSearchQuery {
-    pub filters: HashMap<GeneralFilterKey, String>,
-    pub sort: GeneralSorting,
-    /// Optional limit per entity category (or total results) so broad searches stay snappy
-    pub limit: Option<usize>,
-}
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum SearchResult {
-    Track(TrackSummary),
-    Song(SongSummary),
-    TrackGroup(TrackGroupSummary),
-    Album(AlbumSummary),
-    Artist(ArtistSummary),
-    Playlist(PlaylistSummary),
-}
-
-impl TryFrom<SearchResult> for InsertItem {
-    type Error = SearchResult;
-
-    fn try_from(value: SearchResult) -> Result<Self, Self::Error> {
-        match value {
-            SearchResult::Track(track) => Ok(InsertItem::Track(track.id)),
-            SearchResult::Song(song) => Ok(InsertItem::Song(song.id)),
-            SearchResult::TrackGroup(group) => Ok(InsertItem::TrackGroup(group.id)),
-            SearchResult::Album(album) => Ok(InsertItem::Album(album.id)),
-            SearchResult::Artist(artist) => Err(SearchResult::Artist(artist)),
-            SearchResult::Playlist(playlist) => Ok(InsertItem::Playlist(playlist.id)),
-        }
     }
 }

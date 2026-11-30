@@ -1,81 +1,77 @@
-use nucleo_matcher::{
-    Matcher, Utf32Str,
-    pattern::{AtomKind, CaseMatching, Normalization, Pattern},
+mod engine;
+mod general;
+mod scoring;
+mod sorting;
+
+use hsm_ipc::{
+    AlbumSearchQuery, AlbumSummary, ArtistSearchQuery, ArtistSummary, PlaylistSearchQuery,
+    PlaylistSummary, SongSearchQuery, SongSummary, TrackGroupSearchQuery, TrackGroupSummary,
+    TrackSearchQuery, TrackSummary,
 };
 
-use crate::database::sources::ProviderId;
+use crate::database::store::{DatabaseStore, search::engine::SearchEngine};
 
-struct SearchEngine {
-    matcher: Matcher,
-    buf: Vec<char>,
-}
+pub const SEARCH_DEFAULT_LIMIT: usize = 100;
+pub const SEARCH_MAX_LIMIT: usize = 1000;
 
-impl SearchEngine {
-    pub fn new() -> Self {
-        Self {
-            matcher: Matcher::new(nucleo_matcher::Config::DEFAULT),
-            buf: Vec::new(),
-        }
+impl DatabaseStore {
+    pub fn search_tracks(&self, query: &TrackSearchQuery) -> Vec<TrackSummary> {
+        SearchEngine::search(
+            query,
+            &self.tracks,
+            |(id, track), key, pat| self.score_track(id, track, key, pat),
+            |(id, track)| self.track_summary(id, track),
+            Self::sort_track,
+        )
     }
 
-    pub fn compile_pattern(needle: &str) -> Option<Pattern> {
-        if needle.is_empty() {
-            return None;
-        }
-
-        Some(Pattern::new(
-            needle,
-            CaseMatching::Ignore,
-            Normalization::Smart,
-            AtomKind::Fuzzy,
-        ))
+    pub fn search_track_groups(&self, query: &TrackGroupSearchQuery) -> Vec<TrackGroupSummary> {
+        SearchEngine::search(
+            query,
+            &self.track_groups,
+            |(id, track_group), key, pat| self.score_track_group(id, track_group, key, pat),
+            |(id, track_group)| self.track_group_summary(id, track_group),
+            Self::sort_track_group,
+        )
     }
 
-    fn score_inner(&mut self, haystack: &str, pattern: &Pattern) -> Option<u32> {
-        let haystack = Utf32Str::new(haystack, &mut self.buf);
-        pattern.score(haystack, &mut self.matcher)
+    pub fn search_songs(&self, query: &SongSearchQuery) -> Vec<SongSummary> {
+        SearchEngine::search(
+            query,
+            &self.songs,
+            |(id, song), key, pat| self.score_song(id, song, key, pat),
+            |(id, song)| Self::song_summary(id, song),
+            Self::sort_song,
+        )
     }
 
-    pub fn score(&mut self, haystack: &str, pattern: Option<&Pattern>) -> Option<u32> {
-        let Some(pattern) = pattern else {
-            return Some(0);
-        };
-
-        self.score_inner(haystack, pattern)
+    pub fn search_albums(&self, query: &AlbumSearchQuery) -> Vec<AlbumSummary> {
+        SearchEngine::search(
+            query,
+            &self.albums,
+            |(id, album), key, pat| self.score_album(id, album, key, pat),
+            |(id, album)| Self::album_summary(id, album),
+            Self::sort_album,
+        )
     }
 
-    fn score_optional(&mut self, haystack: Option<&str>, pattern: Option<&Pattern>) -> Option<u32> {
-        let text = haystack?;
-        self.score(text, pattern)
+    pub fn search_artists(&self, query: &ArtistSearchQuery) -> Vec<ArtistSummary> {
+        SearchEngine::search(
+            query,
+            &self.artists,
+            |(id, artist), key, pat| self.score_artist(id, artist, key, pat),
+            |(id, artist)| Self::artist_summary(id, artist),
+            Self::sort_artist,
+        )
     }
 
-    fn score_many(&mut self, haystacks: &[String], pattern: Option<&Pattern>) -> Option<u32> {
-        let Some(pattern) = pattern else {
-            return Some(0);
-        };
-
-        if haystacks.is_empty() {
-            return None;
-        }
-
-        haystacks
-            .iter()
-            .filter_map(|haystack| self.score_inner(haystack, pattern))
-            .max()
-    }
-
-    fn score_providers<'a>(
-        &mut self,
-        providers: impl IntoIterator<Item = &'a ProviderId>,
-        pattern: Option<&Pattern>,
-    ) -> Option<u32> {
-        let Some(pattern) = pattern else {
-            return Some(0);
-        };
-
-        providers
-            .into_iter()
-            .filter_map(|p| self.score_inner(p.name(), pattern))
-            .max()
+    pub fn search_playlists(&self, query: &PlaylistSearchQuery) -> Vec<PlaylistSummary> {
+        SearchEngine::search(
+            query,
+            &self.playlists,
+            |(id, playlist), key, pat| Self::score_playlist(id, playlist, key, pat),
+            |(id, playlist)| Self::playlist_summary(id, playlist),
+            Self::sort_playlist,
+        )
     }
 }

@@ -1,8 +1,6 @@
-use std::collections::HashMap;
-
 use serde::{Deserialize, Serialize};
 
-use crate::{ArtistCredit, MusicBrainzId, PlaylistSummary, TrackGroupSummary};
+use crate::{ArtistCredit, MusicBrainzId, PlaylistSummary, TrackGroupSummary, search_query};
 
 /// The databse identifier for an `Album`
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -34,28 +32,20 @@ pub struct AlbumDetails {
     pub in_playlists: Vec<PlaylistSummary>,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum AlbumFilterKey {
-    #[default]
-    TitleArtist,
-    Title,
-    Artist,
-    Genre,
-    /// If present (including ""), filters for songs that have playable tracks.
-    /// Non-empty strings filter by the associated track's provider.
-    Provider,
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum AlbumSorting {
-    #[default]
-    Unspecified,
-    Title,
-    Date,
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct AlbumSearchQuery {
-    pub filters: HashMap<AlbumFilterKey, String>,
-    pub sort: AlbumSorting,
+search_query! {
+    query: AlbumSearchQuery,
+    output: AlbumSummary,
+    filter_key: AlbumFilterKey {
+        TitleArtist,
+        Title,
+        Artist,
+        Genre,
+        /// If present (including ""), filters for songs that have playable tracks.
+        /// Non-empty strings filter by the associated track's provider.
+        Provider,
+    },
+    sort_key: AlbumSortKey {
+        Title,
+        Date,
+    },
 }

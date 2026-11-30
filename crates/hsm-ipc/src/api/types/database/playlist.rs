@@ -1,8 +1,9 @@
-use std::collections::HashMap;
-
 use serde::{Deserialize, Serialize};
 
-use crate::{AlbumSummary, EntitySource, ProviderId, SongSummary, TrackGroupSummary, TrackSummary};
+use crate::{
+    AlbumSummary, EntitySource, ProviderId, SongSummary, TrackGroupSummary, TrackSummary,
+    search_query,
+};
 
 /// The databse identifier for a `Playlist`
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,25 +41,16 @@ pub struct PlaylistDetails {
     pub in_playlists: Vec<PlaylistSummary>,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum PlaylistFilterKey {
-    #[default]
-    TitleGenre,
-    Title,
-    Genre,
-    Provider,
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum PlaylistSorting {
-    #[default]
-    Unspecified,
-    Title,
-    Provider,
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct PlaylistSearchQuery {
-    pub filters: HashMap<PlaylistFilterKey, String>,
-    pub sort: PlaylistSorting,
+search_query! {
+    query: PlaylistSearchQuery,
+    output: PlaylistSummary,
+    filter_key: PlaylistFilterKey {
+        Title,
+        Genre,
+        Provider,
+    },
+    sort_key: PlaylistSortKey {
+        Title,
+        Provider,
+    },
 }
