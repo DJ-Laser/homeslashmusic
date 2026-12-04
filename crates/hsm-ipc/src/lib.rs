@@ -1,52 +1,199 @@
-mod api;
+#[cfg(feature = "client")]
+pub mod client;
+pub mod events;
+pub mod requests;
+#[cfg(feature = "server")]
+pub mod server;
+pub mod socket;
+mod types;
 
-use directories::ProjectDirs;
-use git_version::git_version;
-use std::{
-    env,
-    path::{Path, PathBuf},
-    sync::OnceLock,
+use std::fmt::Debug;
+
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+use crate::requests::sealed::QualifiedRequest;
+
+pub use types::*;
+
+mod sealed {
+    use std::fmt::Debug;
+
+    #[cfg(feature = "client")]
+    use serde::{Deserialize, Serialize};
+
+    #[cfg(feature = "client")]
+    use crate::{Request, RequestMessage, ResponseMessage, client::ClientError};
+
+    #[cfg(feature = "client")]
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    pub struct EncodedRequest(pub(crate) RequestMessage);
+
+    #[cfg(feature = "client")]
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    pub struct EncodedResponse(pub(crate) ResponseMessage);
+
+    pub trait SealedRequest: Debug + Clone + Send + Sync {
+        #[cfg(feature = "client")]
+        #[doc(hidden)]
+        fn into_message(
+            self,
+        ) -> (
+            EncodedRequest,
+            impl FnOnce(EncodedResponse) -> Result<Self::Response, ClientError>,
+        )
+        where
+            Self: Request;
+    }
+}
+
+/// Request to the hsm server
+pub trait Request: sealed::SealedRequest {
+    type Response: Debug;
+}
+
+pub trait SingleRequest: Request<Response: Serialize + DeserializeOwned>
+where
+    Self: Into<QualifiedRequest>,
+{
+}
+
+pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
+pub const MAX_SEQUENTIAL_REQUEST_LEN: usize = 256;
+pub const MAX_PARALLEL_REQUEST_LEN: usize = 16;
+
+/// Serialized format for requests to the hsm server
+#[cfg(any(feature = "client", feature = "server"))]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+enum RequestMessage {
+    /// Run a single request
+    Single(QualifiedRequest),
+    /// Run multiple requests in sequence, abort on the first failure
+    Sequential(Vec<QualifiedRequest>),
+    /// Run multiple requests in parallel, wait for all to succeed or fail
+    Parallel(Vec<QualifiedRequest>),
+}
+
+/// Error from the hsm server
+#[derive(Debug, Error, Clone, Serialize, Deserialize)]
+pub enum ProtocolError {
+    /// The client sent a malformed request
+    #[error("Invalid request format: {0}")]
+    BadFormat(String),
+
+    /// The client sent request with invalid arguments
+    #[error("Invalid request arguments: {0}")]
+    Arguments(String),
+
+    /// The client sent request for an entity that was not found in the database
+    #[error("Entity not found: {0}")]
+    NotFound(String),
+
+    /// An unexpected error occured on the server
+    #[error("Server Error: {0}")]
+    Server(String),
+}
+
+/// Serialized format for responses from the hsm server
+#[cfg(any(feature = "client", feature = "server"))]
+type ResponseMessage = Vec<Result<String, ProtocolError>>;
+
+macro_rules! define_requests {
+(@doc $($doc:literal)* @def $name:ident ()) => {
+    $(#[doc = $doc])*
+    #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+    pub struct $name;
 };
 
-pub use api::*;
+(@doc $($doc:literal)* @def $name:ident ( $($field:ty),* )) => {
+    $(#[doc = $doc])*
+    #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+    pub struct $name($(pub $field),*);
+};
 
-pub fn version() -> Version {
-    const fn parse_version_num(number_string: &str) -> usize {
-        match usize::from_str_radix(number_string, 10) {
-            Ok(num) => num,
-            Err(_) => panic!("Failed to parse version number"),
+(@doc $($doc:literal)* @def $name:ident { $($t:tt)* } ) => {
+    $(#[doc = $doc])*
+    #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+    pub struct $name{$($t)*}
+};
+
+(
+    $($(#[doc = $doc:literal])* $name:ident $fields:tt -> $response:ty;)*
+) => {
+paste::paste! {
+    pub(super) mod sealed {
+        use super::*;
+
+        /// Prefer using `Request.into()` or generics when writing requests
+        /// This type is only needed to distinguish between requests when sending them to the server
+        #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+        pub enum QualifiedRequest {
+            $(
+            $name($name),
+            )*
         }
     }
 
-    const MAJOR: usize = parse_version_num(env!("CARGO_PKG_VERSION_MAJOR"));
-    const MINOR: usize = parse_version_num(env!("CARGO_PKG_VERSION_MINOR"));
-    const PATCH: usize = parse_version_num(env!("CARGO_PKG_VERSION_PATCH"));
-    const COMMIT: &str = git_version!(fallback = "unknown commit");
+    #[cfg(feature = "server")]
+    pub(super) mod server {
+        use super::*;
 
-    Version {
-        major: MAJOR,
-        minor: MINOR,
-        patch: PATCH,
-        commit: COMMIT.into(),
+        pub async fn _handle_single(request: sealed::QualifiedRequest, handler: &(impl RequestHandler + ?Sized)) -> Result<String, crate::ProtocolError> {
+        let reply_data = match request {
+            $(
+                sealed::QualifiedRequest::$name(request) => {
+                    crate::server::serialize_part::<$name>(&handler.[<handle_$name:snake>](request).await?)
+                }
+            )*
+            };
+
+            Ok(reply_data)
+        }
+
+        pub trait RequestHandler {
+            $(
+            fn [<handle_$name:snake>](&self, request: $name) -> impl Future<Output = Result<$response, crate::ProtocolError>> + Send;
+            )*
+
+            fn handle_parallel(&self, requests: Vec<impl Future<Output = Result<String, crate::ProtocolError>> + Send>) -> impl Future<Output = Vec<Result<String, crate::ProtocolError>>> + Send;
+        }
     }
-}
 
-fn read_socket_path() -> PathBuf {
-    let runtime_path = ProjectDirs::from("", "", "homeslashmusic")
-        .and_then(|dirs| dirs.runtime_dir().map(PathBuf::from))
-        .unwrap_or_else(|| {
-            let uid = rustix::process::getuid();
-            PathBuf::from(format!("/run/user/{}/homeslashmusic", uid.as_raw()))
-        });
+    $(
+    define_requests!(@doc $($doc)* @def $name $fields);
 
-    if cfg!(debug_assertions) {
-        runtime_path.join("homeslashmusic-debug.sock")
-    } else {
-        runtime_path.join("homeslashmusic.sock")
+    impl From<$name> for sealed::QualifiedRequest {
+        fn from(value: $name) -> Self {
+            sealed::QualifiedRequest::$name(value)
+        }
     }
+
+    impl crate::sealed::SealedRequest for $name {
+        #[cfg(feature = "client")]
+        fn into_message(
+            self,
+        ) -> (
+            crate::sealed::EncodedRequest,
+            impl FnOnce(crate::sealed::EncodedResponse) -> Result<<Self as crate::Request>::Response, crate::client::ClientError>,
+        )
+        where
+            Self: crate::Request,
+        {
+            crate::client::into_single_message(self)
+        }
+    }
+
+    impl crate::Request for $name {
+        type Response = $response;
+    }
+
+    impl crate::SingleRequest for $name {
+
+    }
+    )*
+}
+};
 }
 
-pub fn socket_path() -> &'static Path {
-    static PATH: OnceLock<PathBuf> = OnceLock::new();
-    PATH.get_or_init(read_socket_path)
-}
+pub(crate) use define_requests;

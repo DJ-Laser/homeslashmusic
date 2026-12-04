@@ -3,6 +3,12 @@ name = "hsm-ipc"
 version.workspace = true
 edition.workspace = true
 
+[features]
+default = ["client", "server"]
+
+client = []
+server = ["futures-lite"]
+
 [dependencies]
 uuid.workspace = true
 paste.workspace = true
@@ -13,6 +19,8 @@ git-version.workspace = true
 
 serde.workspace = true
 serde_json.workspace = true
+
+futures-lite = { optional = true, workspace = true }
 
 [lints]
 workspace = true

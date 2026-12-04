@@ -1,22 +1,14 @@
+use futures_lite::{AsyncBufRead, AsyncBufReadExt as _, AsyncWrite, AsyncWriteExt as _};
+
 use crate::{
-    Error, MAX_PARALLEL_REQUEST_LEN, MAX_REQUEST_BYTES, MAX_SEQUENTIAL_REQUEST_LEN,
-    api::{RequestMessage, ResponseMessage},
+    MAX_PARALLEL_REQUEST_LEN, MAX_REQUEST_BYTES, MAX_SEQUENTIAL_REQUEST_LEN, ProtocolError,
+    RequestMessage, ResponseMessage, SingleRequest, requests::server::_handle_single,
 };
 
-use super::{Request, requests};
-use requests::private::_handle_single;
-pub use requests::private::RequestHandler;
+pub use crate::requests::server::RequestHandler;
 
-/// Handle a request from a hsm client
-pub async fn handle_request<R: RequestHandler + Send + Sync>(
-    request_data: &str,
-    request_handler: &R,
-) -> String {
-    let response = handle_request_internal(request_data, request_handler).await;
-    let mut reply_data = serde_json::to_string::<ResponseMessage>(&response)
-        .expect("Responses should not fail to serialize");
-    reply_data.push('\n');
-    reply_data
+pub(super) fn serialize_part<R: SingleRequest>(response: &R::Response) -> String {
+    serde_json::to_string::<R::Response>(response).expect("Responses should not fail to serialize")
 }
 
 async fn handle_request_internal<R: RequestHandler + Send + Sync>(
@@ -24,7 +16,7 @@ async fn handle_request_internal<R: RequestHandler + Send + Sync>(
     request_handler: &R,
 ) -> ResponseMessage {
     if request_data.len() > MAX_REQUEST_BYTES {
-        return vec![Err(Error::BadFormat(format!(
+        return vec![Err(ProtocolError::BadFormat(format!(
             "Max length of message payload exceeded (max {MAX_REQUEST_BYTES} bytes)"
         )))];
     }
@@ -32,7 +24,7 @@ async fn handle_request_internal<R: RequestHandler + Send + Sync>(
     let request = match serde_json::from_str::<RequestMessage>(request_data) {
         Ok(request) => request,
         Err(error) => {
-            return vec![Err(Error::BadFormat(error.to_string()))];
+            return vec![Err(ProtocolError::BadFormat(error.to_string()))];
         }
     };
 
@@ -40,7 +32,7 @@ async fn handle_request_internal<R: RequestHandler + Send + Sync>(
         RequestMessage::Single(request) => vec![_handle_single(request, request_handler).await],
         RequestMessage::Sequential(requests) => {
             if requests.len() > MAX_SEQUENTIAL_REQUEST_LEN {
-                return vec![Err(Error::BadFormat(format!(
+                return vec![Err(ProtocolError::BadFormat(format!(
                     "Max length for sequential request exceeded (max {MAX_SEQUENTIAL_REQUEST_LEN} requests)"
                 )))];
             }
@@ -60,7 +52,7 @@ async fn handle_request_internal<R: RequestHandler + Send + Sync>(
         }
         RequestMessage::Parallel(requests) => {
             if requests.len() > MAX_PARALLEL_REQUEST_LEN {
-                return vec![Err(Error::BadFormat(format!(
+                return vec![Err(ProtocolError::BadFormat(format!(
                     "Max length for parallel request exceeded: (max {MAX_PARALLEL_REQUEST_LEN} requests)"
                 )))];
             }
@@ -77,6 +69,20 @@ async fn handle_request_internal<R: RequestHandler + Send + Sync>(
     }
 }
 
-pub(crate) fn serialize_response<R: Request>(response: &R::Response) -> String {
-    serde_json::to_string::<R::Response>(response).expect("Responses should not fail to serialize")
+pub async fn handle_connection<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin>(
+    handler: &(impl RequestHandler + Send + Sync),
+    reader: &mut R,
+    writer: &mut W,
+) -> std::io::Result<()> {
+    let mut request_buf = String::new();
+    reader.read_line(&mut request_buf).await?;
+
+    let response = handle_request_internal(&request_buf, handler).await;
+    let mut reply_data = serde_json::to_string::<ResponseMessage>(&response)
+        .expect("Responses should not fail to serialize");
+    reply_data.push('\n');
+
+    writer.write_all(reply_data.as_bytes()).await?;
+
+    Ok(())
 }
