@@ -1,12 +1,13 @@
 use crate::cli::{Command, QueueCommand, SearchQuery};
-use crate::ipc::send_request;
+use crate::ipc::IpcClient;
 use hsm_ipc::{InsertPosition, LoopMode, QueuedTrack, SeekOffset, requests};
 
 fn try_load_tracks(
+    client: &mut IpcClient,
     position: InsertPosition,
     search_query: &SearchQuery,
-) -> Result<(), crate::Error> {
-    let search_results = send_request(requests::Search(search_query.into()))?;
+) -> Result<(), crate::AppError> {
+    let search_results = client.send(requests::Search(search_query.into()))?;
 
     let Some(insert_item) = search_results
         .into_iter()
@@ -16,30 +17,33 @@ fn try_load_tracks(
         return Ok(());
     };
 
-    send_request(requests::LoadTracks(insert_item, position))?;
+    client.send(requests::LoadTracks(insert_item, position))?;
 
     Ok(())
 }
 
-fn handle_queue_command(command: QueueCommand) -> Result<(), crate::Error> {
+fn handle_queue_command(
+    client: &mut IpcClient,
+    command: QueueCommand,
+) -> Result<(), crate::AppError> {
     match command {
-        QueueCommand::Clear => send_request(requests::ClearQueue)?,
+        QueueCommand::Clear => client.send(requests::ClearQueue)?,
         QueueCommand::Replace { query } => {
-            send_request(requests::ClearQueue)?;
-            try_load_tracks(InsertPosition::Start, &query)?;
+            client.send(requests::ClearQueue)?;
+            try_load_tracks(client, InsertPosition::Start, &query)?;
         }
-        QueueCommand::Add { query } => try_load_tracks(InsertPosition::End, &query)?,
+        QueueCommand::Add { query } => try_load_tracks(client, InsertPosition::End, &query)?,
         QueueCommand::Next { query } => {
-            try_load_tracks(InsertPosition::Next, &query)?;
+            try_load_tracks(client, InsertPosition::Next, &query)?;
         }
     }
 
     Ok(())
 }
 
-fn print_queue() -> Result<(), crate::Error> {
-    let tracks = send_request(requests::GetQueuedTracks)?;
-    let current_track_id = send_request(requests::GetCurrentQueuedTrackId)?;
+fn print_queue(client: &mut IpcClient) -> Result<(), crate::AppError> {
+    let tracks = client.send(requests::GetQueuedTracks)?;
+    let current_track_id = client.send(requests::GetCurrentQueuedTrackId)?;
 
     for QueuedTrack { metadata, id, .. } in tracks {
         if let Some(current_id) = current_track_id
@@ -54,28 +58,28 @@ fn print_queue() -> Result<(), crate::Error> {
     Ok(())
 }
 
-pub fn handle_command(command: Command) -> Result<(), crate::Error> {
+pub fn handle_command(client: &mut IpcClient, command: Command) -> Result<(), crate::AppError> {
     match command {
         Command::Play { query } => {
             if let Some(query) = query {
-                send_request(requests::ClearQueue)?;
-                try_load_tracks(InsertPosition::Start, &query)?;
+                client.send(requests::ClearQueue)?;
+                try_load_tracks(client, InsertPosition::Start, &query)?;
             }
 
-            send_request(requests::Play)?;
+            client.send(requests::Play)?;
         }
-        Command::Pause => send_request(requests::Pause)?,
-        Command::PlayPause => send_request(requests::TogglePlayback)?,
-        Command::Stop => send_request(requests::StopPlayback)?,
+        Command::Pause => client.send(requests::Pause)?,
+        Command::PlayPause => client.send(requests::TogglePlayback)?,
+        Command::Stop => client.send(requests::StopPlayback)?,
 
-        Command::Next => send_request(requests::GoToNextTrack)?,
-        Command::Previous => send_request(requests::GoToPreviousTrack)?,
+        Command::Next => client.send(requests::GoToNextTrack)?,
+        Command::Previous => client.send(requests::GoToPreviousTrack)?,
 
         Command::Loop { loop_mode } => {
             if let Some(loop_mode) = loop_mode {
-                send_request(requests::SetLoopMode(loop_mode.into()))?;
+                client.send(requests::SetLoopMode(loop_mode.into()))?;
             } else {
-                let loop_mode = send_request(requests::GetLoopMode)?;
+                let loop_mode = client.send(requests::GetLoopMode)?;
                 match loop_mode {
                     LoopMode::None => println!("Loop: none"),
                     LoopMode::Track => println!("Loop: track"),
@@ -85,9 +89,9 @@ pub fn handle_command(command: Command) -> Result<(), crate::Error> {
         }
         Command::Shuffle { shuffle } => {
             if let Some(shuffle) = shuffle {
-                send_request(requests::SetShuffle(shuffle.into()))?;
+                client.send(requests::SetShuffle(shuffle.into()))?;
             } else {
-                let shuffle = send_request(requests::GetShuffle)?;
+                let shuffle = client.send(requests::GetShuffle)?;
                 if shuffle {
                     println!("Shuffle: on");
                 } else {
@@ -97,34 +101,34 @@ pub fn handle_command(command: Command) -> Result<(), crate::Error> {
         }
         Command::Volume { volume } => {
             if let Some(volume) = volume {
-                send_request(requests::SetVolume(volume))?;
+                client.send(requests::SetVolume(volume))?;
             } else {
-                let volume = send_request(requests::GetVolume)?;
+                let volume = client.send(requests::GetVolume)?;
                 println!("Volume: {volume}");
             }
         }
 
         Command::Seek { seek_position } => match SeekOffset::try_from(seek_position) {
-            Ok(seek_offset) => send_request(requests::SeekCurrent(seek_offset))?,
+            Ok(seek_offset) => client.send(requests::SeekCurrent(seek_offset))?,
             Err(position) => {
-                if let Some(track_id) = send_request(requests::GetCurrentQueuedTrackId)? {
-                    send_request(requests::SeekTo(track_id, position))?;
+                if let Some(track_id) = client.send(requests::GetCurrentQueuedTrackId)? {
+                    client.send(requests::SeekTo(track_id, position))?;
                 }
             }
         },
 
         Command::Queue { command, query } => {
             if let Some(command) = command {
-                handle_queue_command(command)?;
+                handle_queue_command(client, command)?;
             } else if let Some(query) = query {
-                handle_queue_command(QueueCommand::Add { query })?;
+                handle_queue_command(client, QueueCommand::Add { query })?;
             } else {
-                print_queue()?;
+                print_queue(client)?;
             }
         }
 
         Command::Update => {
-            send_request(requests::UpdateDatabase)?;
+            client.send(requests::UpdateDatabase)?;
         }
     }
 

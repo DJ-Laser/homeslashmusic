@@ -14,8 +14,8 @@ use hsm_ipc::{
 };
 use log::error;
 use smol::{
-    io::{self, AsyncBufReadExt, AsyncWriteExt, BufReader},
-    net::unix::{UnixListener, UnixStream},
+    io::{self, BufReader},
+    net::unix::UnixListener,
     stream::StreamExt,
 };
 use thiserror::Error;
@@ -51,7 +51,7 @@ fn cleanup_socket(socket_path: &Path) {
 }
 
 pub async fn run_ipc_server(handle: AppHandle) -> Result<(), IpcServerError> {
-    let socket_path = PathBuf::from(hsm_ipc::socket_path());
+    let socket_path = PathBuf::from(hsm_ipc::socket::socket_path());
     if is_socket_in_use(&socket_path)? {
         return Err(IpcServerError::SocketInUse(socket_path));
     }
@@ -69,9 +69,13 @@ pub async fn run_ipc_server(handle: AppHandle) -> Result<(), IpcServerError> {
         let stream_handle = handle.clone();
         handle
             .executor
-            .spawn(async {
+            .spawn(async move {
                 let res = if let Ok(stream) = stream {
-                    handle_stream(stream_handle, stream).await
+                    let mut reader = BufReader::new(stream.clone());
+                    let mut writer = stream;
+
+                    hsm_ipc::server::handle_connection(&stream_handle, &mut reader, &mut writer)
+                        .await
                 } else {
                     stream.map(|_| ())
                 };
@@ -86,39 +90,26 @@ pub async fn run_ipc_server(handle: AppHandle) -> Result<(), IpcServerError> {
     Err(ListenerClosed)
 }
 
-async fn handle_stream(handle: AppHandle, stream: UnixStream) -> io::Result<()> {
-    let mut request_data = String::new();
-    let mut stream_reader = BufReader::new(stream);
-    stream_reader.read_line(&mut request_data).await?;
-
-    let reply_data = hsm_ipc::server::handle_request(&request_data, &handle).await;
-
-    let mut stream = stream_reader.into_inner();
-    stream.write_all(reply_data.as_bytes()).await?;
-
-    Ok(())
-}
-
-impl From<PlayerError> for hsm_ipc::Error {
+impl From<PlayerError> for hsm_ipc::ProtocolError {
     fn from(value: PlayerError) -> Self {
         match value {
-            PlayerError::TrackIdNotFound(_) => hsm_ipc::Error::NotFound(value.to_string()),
-            _ => hsm_ipc::Error::Server(value.to_string()),
+            PlayerError::TrackIdNotFound(_) => hsm_ipc::ProtocolError::NotFound(value.to_string()),
+            _ => hsm_ipc::ProtocolError::Server(value.to_string()),
         }
     }
 }
 
-impl From<MissingDatabaseId> for hsm_ipc::Error {
+impl From<MissingDatabaseId> for hsm_ipc::ProtocolError {
     fn from(value: MissingDatabaseId) -> Self {
-        hsm_ipc::Error::NotFound(value.to_string())
+        hsm_ipc::ProtocolError::NotFound(value.to_string())
     }
 }
 
 impl RequestHandler for AppHandle {
     async fn handle_parallel(
         &self,
-        requests: Vec<impl Future<Output = Result<String, hsm_ipc::Error>> + Send>,
-    ) -> Vec<Result<String, hsm_ipc::Error>> {
+        requests: Vec<impl Future<Output = Result<String, hsm_ipc::ProtocolError>> + Send>,
+    ) -> Vec<Result<String, hsm_ipc::ProtocolError>> {
         requests
             .into_co_stream()
             .map(async |f| f.await)
@@ -129,23 +120,23 @@ impl RequestHandler for AppHandle {
     async fn handle_get_version(
         &self,
         _request: requests::GetVersion,
-    ) -> Result<hsm_ipc::Version, hsm_ipc::Error> {
+    ) -> Result<hsm_ipc::Version, hsm_ipc::ProtocolError> {
         Ok(hsm_ipc::version())
     }
 
     async fn handle_get_playback_state(
         &self,
         _request: requests::GetPlaybackState,
-    ) -> Result<PlaybackState, hsm_ipc::Error> {
+    ) -> Result<PlaybackState, hsm_ipc::ProtocolError> {
         Ok(self.player.playback_state())
     }
 
-    async fn handle_play(&self, _request: requests::Play) -> Result<(), hsm_ipc::Error> {
+    async fn handle_play(&self, _request: requests::Play) -> Result<(), hsm_ipc::ProtocolError> {
         self.player.play().await;
         Ok(())
     }
 
-    async fn handle_pause(&self, _request: requests::Pause) -> Result<(), hsm_ipc::Error> {
+    async fn handle_pause(&self, _request: requests::Pause) -> Result<(), hsm_ipc::ProtocolError> {
         self.player.pause();
         Ok(())
     }
@@ -153,7 +144,7 @@ impl RequestHandler for AppHandle {
     async fn handle_stop_playback(
         &self,
         _request: requests::StopPlayback,
-    ) -> Result<(), hsm_ipc::Error> {
+    ) -> Result<(), hsm_ipc::ProtocolError> {
         self.player.stop();
         Ok(())
     }
@@ -161,7 +152,7 @@ impl RequestHandler for AppHandle {
     async fn handle_toggle_playback(
         &self,
         _request: requests::TogglePlayback,
-    ) -> Result<(), hsm_ipc::Error> {
+    ) -> Result<(), hsm_ipc::ProtocolError> {
         self.player.toggle_playback().await;
         Ok(())
     }
@@ -169,7 +160,7 @@ impl RequestHandler for AppHandle {
     async fn handle_get_current_queued_track(
         &self,
         _request: requests::GetCurrentQueuedTrack,
-    ) -> Result<Option<QueuedTrack>, hsm_ipc::Error> {
+    ) -> Result<Option<QueuedTrack>, hsm_ipc::ProtocolError> {
         let current_track = self.player.current_track();
 
         Ok(current_track)
@@ -178,7 +169,7 @@ impl RequestHandler for AppHandle {
     async fn handle_get_current_queued_track_id(
         &self,
         _request: requests::GetCurrentQueuedTrackId,
-    ) -> Result<Option<QueuedTrackId>, hsm_ipc::Error> {
+    ) -> Result<Option<QueuedTrackId>, hsm_ipc::ProtocolError> {
         let current_track_id = self.player.current_track_id();
 
         Ok(current_track_id)
@@ -187,21 +178,21 @@ impl RequestHandler for AppHandle {
     async fn handle_go_to_track(
         &self,
         requests::GoToTrack(track_id): requests::GoToTrack,
-    ) -> Result<bool, hsm_ipc::Error> {
+    ) -> Result<bool, hsm_ipc::ProtocolError> {
         Ok(self.player.go_to_track(track_id).await)
     }
 
     async fn handle_go_to_queue_index(
         &self,
         requests::GoToQueueIndex(index): requests::GoToQueueIndex,
-    ) -> Result<bool, hsm_ipc::Error> {
+    ) -> Result<bool, hsm_ipc::ProtocolError> {
         Ok(self.player.go_to_index(index).await)
     }
 
     async fn handle_go_to_next_track(
         &self,
         _request: requests::GoToNextTrack,
-    ) -> Result<(), hsm_ipc::Error> {
+    ) -> Result<(), hsm_ipc::ProtocolError> {
         self.player.go_to_next_track().await?;
         Ok(())
     }
@@ -209,7 +200,7 @@ impl RequestHandler for AppHandle {
     async fn handle_go_to_previous_track(
         &self,
         _request: requests::GoToPreviousTrack,
-    ) -> Result<(), hsm_ipc::Error> {
+    ) -> Result<(), hsm_ipc::ProtocolError> {
         self.player.go_to_previous_track().await?;
         Ok(())
     }
@@ -217,14 +208,14 @@ impl RequestHandler for AppHandle {
     async fn handle_get_loop_mode(
         &self,
         _request: requests::GetLoopMode,
-    ) -> Result<LoopMode, hsm_ipc::Error> {
+    ) -> Result<LoopMode, hsm_ipc::ProtocolError> {
         Ok(self.player.loop_mode())
     }
 
     async fn handle_set_loop_mode(
         &self,
         requests::SetLoopMode(loop_mode): requests::SetLoopMode,
-    ) -> Result<(), hsm_ipc::Error> {
+    ) -> Result<(), hsm_ipc::ProtocolError> {
         self.player.set_loop_mode(loop_mode);
         Ok(())
     }
@@ -232,14 +223,14 @@ impl RequestHandler for AppHandle {
     async fn handle_get_shuffle(
         &self,
         _request: requests::GetShuffle,
-    ) -> Result<bool, hsm_ipc::Error> {
+    ) -> Result<bool, hsm_ipc::ProtocolError> {
         Ok(self.player.shuffle())
     }
 
     async fn handle_set_shuffle(
         &self,
         requests::SetShuffle(shuffle): requests::SetShuffle,
-    ) -> Result<(), hsm_ipc::Error> {
+    ) -> Result<(), hsm_ipc::ProtocolError> {
         self.player.set_shuffle(shuffle).await;
         Ok(())
     }
@@ -247,14 +238,14 @@ impl RequestHandler for AppHandle {
     async fn handle_get_volume(
         &self,
         _request: requests::GetVolume,
-    ) -> Result<f32, hsm_ipc::Error> {
+    ) -> Result<f32, hsm_ipc::ProtocolError> {
         Ok(self.player.volume())
     }
 
     async fn handle_set_volume(
         &self,
         requests::SetVolume(volume): requests::SetVolume,
-    ) -> Result<(), hsm_ipc::Error> {
+    ) -> Result<(), hsm_ipc::ProtocolError> {
         self.player.set_volume(volume);
         Ok(())
     }
@@ -262,14 +253,14 @@ impl RequestHandler for AppHandle {
     async fn handle_get_position(
         &self,
         _request: requests::GetPosition,
-    ) -> Result<Duration, hsm_ipc::Error> {
+    ) -> Result<Duration, hsm_ipc::ProtocolError> {
         Ok(self.player.position())
     }
 
     async fn handle_seek_current(
         &self,
         requests::SeekCurrent(seek_offset): requests::SeekCurrent,
-    ) -> Result<(), hsm_ipc::Error> {
+    ) -> Result<(), hsm_ipc::ProtocolError> {
         self.player.seek(seek_offset.into()).await?;
         Ok(())
     }
@@ -277,7 +268,7 @@ impl RequestHandler for AppHandle {
     async fn handle_seek_to(
         &self,
         requests::SeekTo(track_id, position): requests::SeekTo,
-    ) -> Result<bool, hsm_ipc::Error> {
+    ) -> Result<bool, hsm_ipc::ProtocolError> {
         if let Some(current_track_id) = self.player.current_track_id()
             && current_track_id == track_id
         {
@@ -292,7 +283,7 @@ impl RequestHandler for AppHandle {
     async fn handle_get_queued_tracks(
         &self,
         _request: requests::GetQueuedTracks,
-    ) -> Result<Vec<QueuedTrack>, hsm_ipc::Error> {
+    ) -> Result<Vec<QueuedTrack>, hsm_ipc::ProtocolError> {
         let tracks = self.player.get_tracks();
 
         Ok(tracks)
@@ -301,7 +292,7 @@ impl RequestHandler for AppHandle {
     async fn handle_get_queued_track_ids(
         &self,
         _request: requests::GetQueuedTrackIds,
-    ) -> Result<Vec<QueuedTrackId>, hsm_ipc::Error> {
+    ) -> Result<Vec<QueuedTrackId>, hsm_ipc::ProtocolError> {
         let tracks = self.player.get_tracks();
         let track_ids = tracks.into_iter().map(|track| track.id).collect();
 
@@ -311,7 +302,7 @@ impl RequestHandler for AppHandle {
     async fn handle_clear_queue(
         &self,
         _request: requests::ClearQueue,
-    ) -> Result<(), hsm_ipc::Error> {
+    ) -> Result<(), hsm_ipc::ProtocolError> {
         self.player.clear_tracks();
         Ok(())
     }
@@ -319,21 +310,23 @@ impl RequestHandler for AppHandle {
     async fn handle_load_tracks(
         &self,
         requests::LoadTracks(item, position): requests::LoadTracks,
-    ) -> Result<QueuedTrackId, hsm_ipc::Error> {
+    ) -> Result<QueuedTrackId, hsm_ipc::ProtocolError> {
         let tracks = self
             .database
             .read_db(|db| db.queue_insertion(&item))
-            .map_err(|error| hsm_ipc::Error::NotFound(error.to_string()))?;
+            .map_err(|error| hsm_ipc::ProtocolError::NotFound(error.to_string()))?;
 
         let queued_id = self.player.insert_tracks(position, tracks, false).await?;
 
-        queued_id.ok_or(hsm_ipc::Error::Server("Failed to insert any tracks".into()))
+        queued_id.ok_or(hsm_ipc::ProtocolError::Server(
+            "Failed to insert any tracks".into(),
+        ))
     }
 
     async fn handle_update_database(
         &self,
         _request: requests::UpdateDatabase,
-    ) -> Result<(), hsm_ipc::Error> {
+    ) -> Result<(), hsm_ipc::ProtocolError> {
         let executor = self.executor.clone();
         let handle = self.database.clone();
         self.executor
@@ -346,7 +339,7 @@ impl RequestHandler for AppHandle {
     async fn handle_update_providers(
         &self,
         requests::UpdateProviders(providers): requests::UpdateProviders,
-    ) -> Result<(), hsm_ipc::Error> {
+    ) -> Result<(), hsm_ipc::ProtocolError> {
         let executor = self.executor.clone();
         let handle = self.database.clone();
         self.executor
@@ -359,63 +352,63 @@ impl RequestHandler for AppHandle {
     async fn handle_get_providers(
         &self,
         _request: requests::GetProviders,
-    ) -> Result<Vec<ProviderId>, hsm_ipc::Error> {
+    ) -> Result<Vec<ProviderId>, hsm_ipc::ProtocolError> {
         Ok(self.database.get_providers())
     }
 
     async fn handle_search(
         &self,
         requests::Search(query): requests::Search,
-    ) -> Result<Vec<SearchResult>, hsm_ipc::Error> {
+    ) -> Result<Vec<SearchResult>, hsm_ipc::ProtocolError> {
         Ok(self.database.search_general(&query))
     }
 
     async fn handle_search_tracks(
         &self,
         requests::SearchTracks(query): requests::SearchTracks,
-    ) -> Result<Vec<TrackSummary>, hsm_ipc::Error> {
+    ) -> Result<Vec<TrackSummary>, hsm_ipc::ProtocolError> {
         Ok(self.database.search_tracks(&query))
     }
 
     async fn handle_search_track_groups(
         &self,
         requests::SearchTrackGroups(query): requests::SearchTrackGroups,
-    ) -> Result<Vec<TrackGroupSummary>, hsm_ipc::Error> {
+    ) -> Result<Vec<TrackGroupSummary>, hsm_ipc::ProtocolError> {
         Ok(self.database.search_track_groups(&query))
     }
 
     async fn handle_search_songs(
         &self,
         requests::SearchSongs(query): requests::SearchSongs,
-    ) -> Result<Vec<SongSummary>, hsm_ipc::Error> {
+    ) -> Result<Vec<SongSummary>, hsm_ipc::ProtocolError> {
         Ok(self.database.search_songs(&query))
     }
 
     async fn handle_search_albums(
         &self,
         requests::SearchAlbums(query): requests::SearchAlbums,
-    ) -> Result<Vec<AlbumSummary>, hsm_ipc::Error> {
+    ) -> Result<Vec<AlbumSummary>, hsm_ipc::ProtocolError> {
         Ok(self.database.search_albums(&query))
     }
 
     async fn handle_search_artists(
         &self,
         requests::SearchArtists(query): requests::SearchArtists,
-    ) -> Result<Vec<ArtistSummary>, hsm_ipc::Error> {
+    ) -> Result<Vec<ArtistSummary>, hsm_ipc::ProtocolError> {
         Ok(self.database.search_artists(&query))
     }
 
     async fn handle_search_playlists(
         &self,
         requests::SearchPlaylists(query): requests::SearchPlaylists,
-    ) -> Result<Vec<PlaylistSummary>, hsm_ipc::Error> {
+    ) -> Result<Vec<PlaylistSummary>, hsm_ipc::ProtocolError> {
         Ok(self.database.search_playlists(&query))
     }
 
     async fn handle_get_track(
         &self,
         requests::GetTrack(id): requests::GetTrack,
-    ) -> Result<TrackDetails, hsm_ipc::Error> {
+    ) -> Result<TrackDetails, hsm_ipc::ProtocolError> {
         let track = self.database.get_track(id)?;
 
         Ok(track)
@@ -424,7 +417,7 @@ impl RequestHandler for AppHandle {
     async fn handle_get_track_group(
         &self,
         requests::GetTrackGroup(id): requests::GetTrackGroup,
-    ) -> Result<TrackGroupDetails, hsm_ipc::Error> {
+    ) -> Result<TrackGroupDetails, hsm_ipc::ProtocolError> {
         let track_group = self.database.get_track_group(id)?;
 
         Ok(track_group)
@@ -433,7 +426,7 @@ impl RequestHandler for AppHandle {
     async fn handle_get_song(
         &self,
         requests::GetSong(id): requests::GetSong,
-    ) -> Result<SongDetails, hsm_ipc::Error> {
+    ) -> Result<SongDetails, hsm_ipc::ProtocolError> {
         let song = self.database.get_song(id)?;
 
         Ok(song)
@@ -442,7 +435,7 @@ impl RequestHandler for AppHandle {
     async fn handle_get_album(
         &self,
         requests::GetAlbum(id): requests::GetAlbum,
-    ) -> Result<AlbumDetails, hsm_ipc::Error> {
+    ) -> Result<AlbumDetails, hsm_ipc::ProtocolError> {
         let album = self.database.get_album(id)?;
 
         Ok(album)
@@ -451,7 +444,7 @@ impl RequestHandler for AppHandle {
     async fn handle_get_artist(
         &self,
         requests::GetArtist(id): requests::GetArtist,
-    ) -> Result<ArtistDetails, hsm_ipc::Error> {
+    ) -> Result<ArtistDetails, hsm_ipc::ProtocolError> {
         let artist = self.database.get_artist(id)?;
 
         Ok(artist)
@@ -460,7 +453,7 @@ impl RequestHandler for AppHandle {
     async fn handle_get_playlist(
         &self,
         requests::GetPlaylist(id): requests::GetPlaylist,
-    ) -> Result<PlaylistDetails, hsm_ipc::Error> {
+    ) -> Result<PlaylistDetails, hsm_ipc::ProtocolError> {
         let playlist = self.database.get_playlist(id)?;
 
         Ok(playlist)

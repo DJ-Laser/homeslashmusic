@@ -1,6 +1,6 @@
 #[cfg(feature = "client")]
 pub mod client;
-pub mod events;
+mod events;
 pub mod requests;
 #[cfg(feature = "server")]
 pub mod server;
@@ -9,13 +9,36 @@ mod types;
 
 use std::fmt::Debug;
 
+use git_version::git_version;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::requests::sealed::QualifiedRequest;
 
+pub use events::Event;
 pub use types::*;
+
+pub fn version() -> Version {
+    const fn parse_version_num(number_string: &str) -> usize {
+        match usize::from_str_radix(number_string, 10) {
+            Ok(num) => num,
+            Err(_) => panic!("Failed to parse version number"),
+        }
+    }
+
+    const MAJOR: usize = parse_version_num(env!("CARGO_PKG_VERSION_MAJOR"));
+    const MINOR: usize = parse_version_num(env!("CARGO_PKG_VERSION_MINOR"));
+    const PATCH: usize = parse_version_num(env!("CARGO_PKG_VERSION_PATCH"));
+    const COMMIT: &str = git_version!(fallback = "unknown commit");
+
+    Version {
+        major: MAJOR,
+        minor: MINOR,
+        patch: PATCH,
+        commit: COMMIT.into(),
+    }
+}
 
 mod sealed {
     use std::fmt::Debug;

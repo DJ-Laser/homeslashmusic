@@ -1,33 +1,8 @@
 use directories::ProjectDirs;
-use git_version::git_version;
 use std::{
-    env,
     path::{Path, PathBuf},
     sync::OnceLock,
 };
-
-use crate::Version;
-
-pub fn version() -> Version {
-    const fn parse_version_num(number_string: &str) -> usize {
-        match usize::from_str_radix(number_string, 10) {
-            Ok(num) => num,
-            Err(_) => panic!("Failed to parse version number"),
-        }
-    }
-
-    const MAJOR: usize = parse_version_num(env!("CARGO_PKG_VERSION_MAJOR"));
-    const MINOR: usize = parse_version_num(env!("CARGO_PKG_VERSION_MINOR"));
-    const PATCH: usize = parse_version_num(env!("CARGO_PKG_VERSION_PATCH"));
-    const COMMIT: &str = git_version!(fallback = "unknown commit");
-
-    Version {
-        major: MAJOR,
-        minor: MINOR,
-        patch: PATCH,
-        commit: COMMIT.into(),
-    }
-}
 
 fn read_socket_path() -> PathBuf {
     let runtime_path = ProjectDirs::from("", "", "homeslashmusic")
