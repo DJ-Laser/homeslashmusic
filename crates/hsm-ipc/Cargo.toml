@@ -7,7 +7,7 @@ edition.workspace = true
 default = ["client", "server"]
 
 client = []
-server = ["futures-lite"]
+server = ["futures-lite", "async-broadcast"]
 
 [dependencies]
 uuid.workspace = true
@@ -21,6 +21,7 @@ serde.workspace = true
 serde_json.workspace = true
 
 futures-lite = { optional = true, workspace = true }
+async-broadcast = { optional = true, workspace = true }
 
 [lints]
 workspace = true

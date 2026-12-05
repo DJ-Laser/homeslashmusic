@@ -96,6 +96,8 @@ enum RequestMessage {
     Sequential(Vec<QualifiedRequest>),
     /// Run multiple requests in parallel, wait for all to succeed or fail
     Parallel(Vec<QualifiedRequest>),
+
+    ConvertToEventStream,
 }
 
 /// Error from the hsm server
@@ -180,6 +182,8 @@ paste::paste! {
             )*
 
             fn handle_parallel(&self, requests: Vec<impl Future<Output = Result<String, crate::ProtocolError>> + Send>) -> impl Future<Output = Vec<Result<String, crate::ProtocolError>>> + Send;
+
+            fn subscribe_events(&self) -> ::async_broadcast::Receiver<crate::Event>;
         }
     }
 

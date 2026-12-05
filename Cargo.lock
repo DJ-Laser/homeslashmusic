@@ -1405,6 +1405,7 @@ dependencies = [
 name = "hsm-ipc"
 version = "0.1.0"
 dependencies = [
+ "async-broadcast",
  "directories",
  "futures-lite",
  "git-version",

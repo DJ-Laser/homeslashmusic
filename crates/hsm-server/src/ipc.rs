@@ -106,6 +106,10 @@ impl From<MissingDatabaseId> for hsm_ipc::ProtocolError {
 }
 
 impl RequestHandler for AppHandle {
+    fn subscribe_events(&self) -> async_broadcast::Receiver<hsm_ipc::Event> {
+        self.subscribe()
+    }
+
     async fn handle_parallel(
         &self,
         requests: Vec<impl Future<Output = Result<String, hsm_ipc::ProtocolError>> + Send>,
