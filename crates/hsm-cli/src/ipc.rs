@@ -1,10 +1,14 @@
 use std::{io::BufReader, os::unix::net::UnixStream};
 
-use hsm_ipc::client::{Client, ClientError};
+use hsm_ipc::client::{
+    ClientError,
+    blocking::{Client, EventStream},
+};
 
 use crate::AppError;
 
 pub type IpcClient = Client<BufReader<UnixStream>, UnixStream>;
+pub type IpcEventStream = EventStream<BufReader<UnixStream>, UnixStream>;
 
 pub fn connect() -> Result<IpcClient, AppError> {
     let socket_path = hsm_ipc::socket::socket_path();

@@ -4,9 +4,10 @@ version.workspace = true
 edition.workspace = true
 
 [features]
-default = ["client", "server"]
+default = ["async-client", "server"]
 
 client = []
+async-client = ["client", "futures-lite"]
 server = ["futures-lite", "async-broadcast"]
 
 [dependencies]
