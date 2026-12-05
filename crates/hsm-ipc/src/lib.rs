@@ -107,11 +107,15 @@ pub enum ProtocolError {
     #[error("Invalid request format: {0}")]
     BadFormat(String),
 
-    /// The client sent request with invalid arguments
+    /// The client sent a request that it is not permitted to send
+    #[error("Request not permitted: {0}")]
+    RequestNotPermitted(String),
+
+    /// The client sent a request with invalid arguments
     #[error("Invalid request arguments: {0}")]
     Arguments(String),
 
-    /// The client sent request for an entity that was not found in the database
+    /// The client sent a request for an entity that was not found in the database
     #[error("Entity not found: {0}")]
     NotFound(String),
 

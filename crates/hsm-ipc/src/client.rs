@@ -62,6 +62,26 @@ pub(super) fn into_single_message<R: SingleRequest>(
     )
 }
 
+pub fn send_single_request<Req: Request>(
+    request: Req,
+) -> (
+    String,
+    impl FnOnce(&str) -> Result<Req::Response, ClientError>,
+) {
+    let (EncodedRequest(request), deserialize) = request.into_message();
+
+    let mut request_data = serde_json::to_string::<RequestMessage>(&request)
+        .expect("Requests should not fail to serialize");
+    request_data.push('\n');
+
+    (request_data, |reply_data| {
+        let responses: Vec<Result<String, ProtocolError>> =
+            serde_json::from_str::<ResponseMessage>(reply_data)?;
+
+        deserialize(EncodedResponse(responses))
+    })
+}
+
 pub struct Client<R, W> {
     reader: R,
     writer: W,
@@ -78,11 +98,7 @@ impl<R: io::BufRead, W: io::Write> Client<R, W> {
     }
 
     pub fn send<Req: Request>(&mut self, request: Req) -> Result<Req::Response, ClientError> {
-        let (EncodedRequest(request), deserialize) = request.into_message();
-
-        let mut request_data = serde_json::to_string::<RequestMessage>(&request)
-            .expect("Requests should not fail to serialize");
-        request_data.push('\n');
+        let (request_data, deserialize) = send_single_request(request);
 
         self.writer.write_all(request_data.as_bytes())?;
         self.writer.flush()?;
@@ -90,10 +106,7 @@ impl<R: io::BufRead, W: io::Write> Client<R, W> {
         self.reply_buf.clear();
         self.reader.read_line(&mut self.reply_buf)?;
 
-        let responses: Vec<Result<String, ProtocolError>> =
-            serde_json::from_str::<ResponseMessage>(&self.reply_buf)?;
-
-        deserialize(EncodedResponse(responses))
+        deserialize(&self.reply_buf)
     }
 
     pub fn into_inner(self) -> (R, W) {

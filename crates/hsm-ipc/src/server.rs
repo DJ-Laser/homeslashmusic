@@ -145,6 +145,31 @@ async fn handle_event_stream<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin>(
     }
 }
 
+fn serialize_response(response: &ResponseMessage) -> String {
+    let mut reply_data = serde_json::to_string::<ResponseMessage>(response)
+        .expect("Responses should not fail to serialize");
+    reply_data.push('\n');
+
+    reply_data
+}
+
+pub async fn handle_single_request(
+    handler: &(impl RequestHandler + Send + Sync),
+    request: &str,
+) -> String {
+    let (response, new_mode) = handle_request_internal(request, handler).await;
+
+    serialize_response(&vec![Err(ProtocolError::RequestNotPermitted(
+        match new_mode {
+            // If the mode wasn't changed return the response
+            IpcConnectionMode::RequestResponse => return serialize_response(&response),
+
+            // Else return error
+            IpcConnectionMode::EventStream(_) => "Event stream mode is not available".into(),
+        },
+    ))])
+}
+
 pub async fn handle_connection<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin>(
     handler: &(impl RequestHandler + Send + Sync),
     reader: &mut R,
@@ -162,9 +187,7 @@ pub async fn handle_connection<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin>(
                 }
 
                 let (response, new_mode) = handle_request_internal(&request_buf, handler).await;
-                let mut reply_data = serde_json::to_string::<ResponseMessage>(&response)
-                    .expect("Responses should not fail to serialize");
-                reply_data.push('\n');
+                let reply_data = serialize_response(&response);
 
                 writer.write_all(reply_data.as_bytes()).await?;
                 writer.flush().await?;
