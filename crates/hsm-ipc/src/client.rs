@@ -5,7 +5,7 @@ use std::io;
 use thiserror::Error;
 
 use crate::{
-    ProtocolError, Request, RequestMessage, ResponseMessage, SingleRequest,
+    Event, ProtocolError, Request, RequestMessage, ResponseMessage, SingleRequest,
     sealed::{EncodedRequest, EncodedResponse},
 };
 
@@ -15,6 +15,9 @@ pub use batch::*;
 pub enum ClientError {
     #[error(transparent)]
     IoFailed(#[from] io::Error),
+
+    #[error("Connection to server closed unexpectedly")]
+    ConnectionClosed,
 
     /// Server response could not be parsed
     #[error(transparent)]
@@ -62,6 +65,14 @@ pub(super) fn into_single_message<R: SingleRequest>(
     )
 }
 
+fn serialize_request(request: &RequestMessage) -> String {
+    let mut request_data = serde_json::to_string::<RequestMessage>(request)
+        .expect("Requests should not fail to serialize");
+    request_data.push('\n');
+
+    request_data
+}
+
 pub fn send_single_request<Req: Request>(
     request: Req,
 ) -> (
@@ -69,14 +80,10 @@ pub fn send_single_request<Req: Request>(
     impl FnOnce(&str) -> Result<Req::Response, ClientError>,
 ) {
     let (EncodedRequest(request), deserialize) = request.into_message();
-
-    let mut request_data = serde_json::to_string::<RequestMessage>(&request)
-        .expect("Requests should not fail to serialize");
-    request_data.push('\n');
+    let request_data = serialize_request(&request);
 
     (request_data, |reply_data| {
-        let responses: Vec<Result<String, ProtocolError>> =
-            serde_json::from_str::<ResponseMessage>(reply_data)?;
+        let responses = serde_json::from_str::<ResponseMessage>(reply_data)?;
 
         deserialize(EncodedResponse(responses))
     })
@@ -97,18 +104,66 @@ impl<R: io::BufRead, W: io::Write> Client<R, W> {
         }
     }
 
-    pub fn send<Req: Request>(&mut self, request: Req) -> Result<Req::Response, ClientError> {
-        let (request_data, deserialize) = send_single_request(request);
+    fn send_inner(&mut self, request: &RequestMessage) -> Result<ResponseMessage, ClientError> {
+        let request_data = serialize_request(request);
 
         self.writer.write_all(request_data.as_bytes())?;
         self.writer.flush()?;
 
         self.reply_buf.clear();
-        self.reader.read_line(&mut self.reply_buf)?;
+        if self.reader.read_line(&mut self.reply_buf)? == 0 {
+            return Err(ClientError::ConnectionClosed);
+        }
 
-        deserialize(&self.reply_buf)
+        Ok(serde_json::from_str::<ResponseMessage>(&self.reply_buf)?)
     }
 
+    pub fn send<Req: Request>(&mut self, request: Req) -> Result<Req::Response, ClientError> {
+        let (EncodedRequest(request), deserialize) = request.into_message();
+        let response = self.send_inner(&request)?;
+
+        deserialize(EncodedResponse(response))
+    }
+
+    pub fn into_event_stream(mut self) -> Result<EventStream<R, W>, ClientError> {
+        let responses = self.send_inner(&RequestMessage::ConvertToEventStream)?;
+        if let Some(Err(error)) = responses.into_iter().next() {
+            return Err(error.into());
+        }
+
+        Ok(EventStream {
+            reader: self.reader,
+            writer: self.writer,
+            event_buf: self.reply_buf,
+        })
+    }
+}
+
+impl<R, W> Client<R, W> {
+    pub fn into_inner(self) -> (R, W) {
+        (self.reader, self.writer)
+    }
+}
+
+pub struct EventStream<R, W> {
+    reader: R,
+    writer: W,
+    event_buf: String,
+}
+
+impl<R: io::BufRead, W: io::Write> EventStream<R, W> {
+    pub fn next_event(&mut self) -> Result<Event, ClientError> {
+        self.event_buf.clear();
+        if self.reader.read_line(&mut self.event_buf)? == 0 {
+            return Err(ClientError::ConnectionClosed);
+        }
+
+        let event = serde_json::from_str::<Event>(&self.event_buf)?;
+        Ok(event)
+    }
+}
+
+impl<R, W> EventStream<R, W> {
     pub fn into_inner(self) -> (R, W) {
         (self.reader, self.writer)
     }
