@@ -75,14 +75,18 @@ pub async fn handle_connection<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin>(
     writer: &mut W,
 ) -> std::io::Result<()> {
     let mut request_buf = String::new();
-    reader.read_line(&mut request_buf).await?;
 
-    let response = handle_request_internal(&request_buf, handler).await;
-    let mut reply_data = serde_json::to_string::<ResponseMessage>(&response)
-        .expect("Responses should not fail to serialize");
-    reply_data.push('\n');
+    loop {
+        request_buf.clear();
+        if reader.read_line(&mut request_buf).await? == 0 {
+            return Ok(());
+        }
 
-    writer.write_all(reply_data.as_bytes()).await?;
+        let response = handle_request_internal(&request_buf, handler).await;
+        let mut reply_data = serde_json::to_string::<ResponseMessage>(&response)
+            .expect("Responses should not fail to serialize");
+        reply_data.push('\n');
 
-    Ok(())
+        writer.write_all(reply_data.as_bytes()).await?;
+    }
 }
