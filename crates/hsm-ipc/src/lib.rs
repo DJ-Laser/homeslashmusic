@@ -16,7 +16,7 @@ use thiserror::Error;
 
 use crate::requests::sealed::QualifiedRequest;
 
-pub use events::Event;
+pub use events::*;
 pub use types::*;
 
 pub fn version() -> Version {

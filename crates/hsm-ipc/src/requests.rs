@@ -2,11 +2,12 @@ use std::time::Duration;
 
 use crate::{
     AlbumDetails, AlbumId, AlbumSearchQuery, AlbumSummary, ArtistDetails, ArtistId,
-    ArtistSearchQuery, ArtistSummary, GeneralSearchQuery, InsertItem, InsertPosition, LoopMode,
-    PlaybackState, PlaylistDetails, PlaylistId, PlaylistSearchQuery, PlaylistSummary, ProviderId,
-    QueuedTrack, QueuedTrackId, SearchResult, SeekOffset, SongDetails, SongId, SongSearchQuery,
-    SongSummary, TrackDetails, TrackGroupDetails, TrackGroupId, TrackGroupSearchQuery,
-    TrackGroupSummary, TrackId, TrackSearchQuery, TrackSummary, Version, define_requests,
+    ArtistSearchQuery, ArtistSummary, GeneralSearchQuery, InsertItem, InsertPosition, JobId,
+    LoopMode, PlaybackState, PlaylistDetails, PlaylistId, PlaylistSearchQuery, PlaylistSummary,
+    ProviderId, QueuedTrack, QueuedTrackId, SearchResult, SeekOffset, SongDetails, SongId,
+    SongSearchQuery, SongSummary, TrackDetails, TrackGroupDetails, TrackGroupId,
+    TrackGroupSearchQuery, TrackGroupSummary, TrackId, TrackSearchQuery, TrackSummary, Version,
+    define_requests,
 };
 
 define_requests! {
@@ -76,10 +77,12 @@ define_requests! {
     // ##############
 
     /// Start a full database update.
-    UpdateDatabase() -> ();
+    UpdateDatabase() -> JobId;
 
     /// Update a subset of database providers
-    UpdateProviders(Vec<ProviderId>) -> ();
+    UpdateProviders(Vec<ProviderId>) -> JobId;
+
+    CurrentJob() -> Option<JobId>;
 
     GetProviders() -> Vec<ProviderId>;
 

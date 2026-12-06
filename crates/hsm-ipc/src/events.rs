@@ -1,14 +1,34 @@
 use std::time::Duration;
 
-use crate::{LoopMode, PlaybackState};
+use crate::{JobId, LoopMode, PlaybackState, QueuedTrack};
 
-/// An event than can be sent from the serverasynchronously at any time.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[non_exhaustive]
 pub enum Event {
-    PlaybackStateChanged(PlaybackState),
-    LoopModeChanged(LoopMode),
-    ShuffleChanged(bool),
-    VolumeChanged(f32),
+    Playback(PlaybackEvent),
+    Controls(ControlsEvent),
+    Database(DatabaseEvent),
+    QueueModified,
+    OutputsModified,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub enum PlaybackEvent {
+    CurrentTrack(Option<(QueuedTrack, Duration)>),
+    PlaybackState(PlaybackState),
     Seeked(Duration),
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub enum ControlsEvent {
+    LoopMode(LoopMode),
+    Shuffle(bool),
+    Volume(f32),
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub enum DatabaseEvent {
+    UpdateStarted(JobId),
+    UpdateFinished(JobId),
+    DatabaseSaved,
 }
