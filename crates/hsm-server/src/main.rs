@@ -86,14 +86,12 @@ async fn run_servers(executor: Arc<Executor<'static>>) -> Result<(), MainError> 
     let res = (
         async { player.run().await.map_err(Into::into) },
         async {
-            mpris::run_mpris_server(handle.clone())
-                .await
-                .map_err(Into::into)
+            mpris::run_mpris_server(handle.clone()).await?;
+            Ok(())
         },
         async {
-            ipc::run_ipc_server(handle.clone())
-                .await
-                .map_err(Into::into)
+            ipc::run_ipc_server(handle.clone()).await?;
+            Ok(())
         },
         async {
             signal_handler.wait_for_quit().await;

@@ -4,6 +4,7 @@ members = [
   "crates/hsm-ipc",
   "crates/hsm-server",
   "crates/hsm-cli",
+  "crates/hsm-mpd",
 ]
 
 [workspace.package]

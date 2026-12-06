@@ -1,5 +1,4 @@
 use std::{
-    fs,
     mem::DropGuard,
     path::{Path, PathBuf},
     time::Duration,
@@ -12,7 +11,7 @@ use hsm_ipc::{
     SeekPosition, SongDetails, SongSummary, TrackDetails, TrackGroupDetails, TrackGroupSummary,
     TrackSummary, requests, server::RequestHandler,
 };
-use log::error;
+use log::{error, info, warn};
 use smol::{
     io::{self, BufReader},
     net::unix::UnixListener,
@@ -20,74 +19,81 @@ use smol::{
 };
 use thiserror::Error;
 
-use crate::{
-    AppHandle, audio::PlayerError, database::MissingDatabaseId, ipc::IpcServerError::ListenerClosed,
-};
+use crate::{AppHandle, audio::PlayerError, database::MissingDatabaseId};
 
 #[derive(Debug, Error)]
 pub enum IpcServerError {
-    #[error("Failed to check socket file: {0}")]
-    CheckSocketFileFailed(#[source] io::Error),
-
     #[error(
         "The homeslashmusic socket file was already present at {0}. is another `hsm-server` instance running?"
     )]
     SocketInUse(PathBuf),
 
     #[error("Failed to create ipc socket: {0}")]
-    FailedToCreateSocket(#[source] io::Error),
+    CreateFailed(#[source] io::Error),
 
     #[error("Listener unexpectedly closed")]
     ListenerClosed,
 }
 
-fn is_socket_in_use(socket_path: &Path) -> Result<bool, IpcServerError> {
-    let socket_in_use = fs::exists(socket_path).map_err(IpcServerError::CheckSocketFileFailed)?;
+async fn is_socket_in_use(socket_path: PathBuf) -> Result<bool, IpcServerError> {
+    let socket_in_use = smol::unblock(|| std::fs::exists(socket_path))
+        .await
+        .map_err(IpcServerError::CreateFailed)?;
     Ok(socket_in_use)
 }
 
 fn cleanup_socket(socket_path: &Path) {
-    let _ = fs::remove_file(socket_path);
+    let _ = std::fs::remove_file(socket_path);
 }
 
 pub async fn run_ipc_server(handle: AppHandle) -> Result<(), IpcServerError> {
     let socket_path = PathBuf::from(hsm_ipc::socket::socket_path());
-    if is_socket_in_use(&socket_path)? {
+    if is_socket_in_use(socket_path.clone()).await? {
         return Err(IpcServerError::SocketInUse(socket_path));
     }
 
     if let Some(parent) = socket_path.parent() {
-        fs::create_dir_all(parent).map_err(IpcServerError::FailedToCreateSocket)?;
+        smol::fs::create_dir_all(parent)
+            .await
+            .map_err(IpcServerError::CreateFailed)?;
     }
 
     let listener = DropGuard::new(
-        UnixListener::bind(&socket_path).map_err(IpcServerError::FailedToCreateSocket)?,
+        UnixListener::bind(&socket_path).map_err(IpcServerError::CreateFailed)?,
         |_| cleanup_socket(&socket_path),
     );
 
+    info!("Listening for ipc clients on {}", socket_path.display());
+
     while let Some(stream) = listener.incoming().next().await {
-        let stream_handle = handle.clone();
-        handle
-            .executor
-            .spawn(async move {
-                let res = if let Ok(stream) = stream {
-                    let mut reader = BufReader::new(stream.clone());
-                    let mut writer = stream;
+        match stream {
+            Err(error) => {
+                error!("Failed accept ipc client connection: {error}");
+            }
+            Ok(stream) => {
+                let stream_handle = handle.clone();
+                handle
+                    .executor
+                    .spawn(async move {
+                        let mut reader = BufReader::new(stream.clone());
+                        let mut writer = stream;
 
-                    hsm_ipc::server::handle_connection(&stream_handle, &mut reader, &mut writer)
+                        if let Err(error) = hsm_ipc::server::handle_connection(
+                            &stream_handle,
+                            &mut reader,
+                            &mut writer,
+                        )
                         .await
-                } else {
-                    stream.map(|_| ())
-                };
-
-                if let Err(error) = res {
-                    error!("failed to connect to ipc client: {error}");
-                }
-            })
-            .detach();
+                        {
+                            warn!("Error handling client connection: {error}");
+                        }
+                    })
+                    .detach();
+            }
+        }
     }
 
-    Err(ListenerClosed)
+    Err(IpcServerError::ListenerClosed)
 }
 
 impl From<PlayerError> for hsm_ipc::ProtocolError {

@@ -1,0 +1,30 @@
+[package]
+name = "hsm-mpd"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+hsm-ipc.workspace = true
+
+log.workspace = true
+rand.workspace = true
+clap.workspace = true
+uuid.workspace = true
+slotmap.workspace = true
+float-cmp.workspace = true
+thiserror.workspace = true
+env_logger.workspace = true
+directories.workspace = true
+
+smol.workspace = true
+async-signal.workspace = true
+async-oneshot.workspace = true
+async-broadcast.workspace = true
+futures-concurrency.workspace = true
+
+[build-dependencies]
+clap.workspace = true
+clap_complete.workspace = true
+
+[lints]
+workspace = true

@@ -1418,6 +1418,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "hsm-mpd"
+version = "0.1.0"
+dependencies = [
+ "async-broadcast",
+ "async-oneshot",
+ "async-signal",
+ "clap",
+ "clap_complete",
+ "directories",
+ "env_logger",
+ "float-cmp",
+ "futures-concurrency",
+ "hsm-ipc",
+ "log",
+ "rand 0.9.5",
+ "slotmap",
+ "smol",
+ "thiserror 2.0.12",
+ "uuid",
+]
+
+[[package]]
 name = "hsm-server"
 version = "0.1.0"
 dependencies = [
