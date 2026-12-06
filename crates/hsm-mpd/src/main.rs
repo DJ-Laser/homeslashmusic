@@ -1,5 +1,6 @@
 mod cli;
 mod protocol;
+mod session;
 mod signals;
 mod socket;
 

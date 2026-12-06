@@ -29,7 +29,7 @@ impl ErrorKind {
 pub struct ProtocolError {
     pub kind: ErrorKind,
     pub command_index: usize,
-    pub command: String,
+    pub command: &'static str,
     pub message: String,
 }
 
@@ -39,7 +39,7 @@ pub struct CommandError {
 }
 
 impl CommandError {
-    pub fn with_context(self, command_index: usize, command: String) -> ProtocolError {
+    pub fn with_context(self, command_index: usize, command: &'static str) -> ProtocolError {
         ProtocolError {
             kind: self.kind,
             command_index,

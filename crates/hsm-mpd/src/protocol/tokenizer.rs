@@ -40,6 +40,10 @@ impl<'a> Tokenizer<'a> {
         Ok(params)
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.input.is_empty()
+    }
+
     fn peek(&mut self) -> Option<char> {
         self.input.chars().next()
     }

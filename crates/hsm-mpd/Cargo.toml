@@ -18,6 +18,7 @@ env_logger.workspace = true
 directories.workspace = true
 
 smol.workspace = true
+async-watch.workspace = true
 async-signal.workspace = true
 async-oneshot.workspace = true
 async-broadcast.workspace = true

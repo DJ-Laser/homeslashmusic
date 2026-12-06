@@ -33,6 +33,7 @@ clap = { version = "4.5.41", features = ["derive"] }
 rustix = { version = "1.0.8", features = ["process"] }
 
 smol = "2.0.2"
+async-watch = "0.3.1"
 async-signal = "0.2.14"
 async-oneshot = "0.5.9"
 async-broadcast = "0.7.2"

@@ -179,3 +179,51 @@ impl FromStr for SongRange {
         }
     }
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum IdleSubsystem {
+    Database,
+    Update,
+    StoredPlaylist,
+    Playlist,
+    Player,
+    Mixer,
+    Output,
+    Options,
+}
+
+impl FromStr for IdleSubsystem {
+    type Err = CommandError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "database" => Ok(Self::Database),
+            "update" => Ok(Self::Update),
+            "stored_playlist" => Ok(Self::StoredPlaylist),
+            "playlist" => Ok(Self::Playlist),
+            "player" => Ok(Self::Player),
+            "mixer" => Ok(Self::Mixer),
+            "output" => Ok(Self::Output),
+            "options" => Ok(Self::Options),
+            _ => Err(CommandError {
+                kind: ErrorKind::Arg,
+                message: format!("Unrecognized idle event: {s}"),
+            }),
+        }
+    }
+}
+
+impl IdleSubsystem {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Database => "database",
+            Self::Update => "update",
+            Self::StoredPlaylist => "stored_playlist",
+            Self::Playlist => "playlist",
+            Self::Player => "player",
+            Self::Mixer => "mixer",
+            Self::Output => "output",
+            Self::Options => "options",
+        }
+    }
+}
