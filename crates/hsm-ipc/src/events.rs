@@ -16,7 +16,7 @@ pub enum Event {
 pub enum PlaybackEvent {
     CurrentTrack(Option<(QueuedTrack, Duration)>),
     PlaybackState(PlaybackState),
-    Seeked(Duration),
+    Seek(Duration),
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]

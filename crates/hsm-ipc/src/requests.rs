@@ -82,7 +82,7 @@ define_requests! {
     /// Update a subset of database providers
     UpdateProviders(Vec<ProviderId>) -> JobId;
 
-    CurrentJob() -> Option<JobId>;
+    ActiveJobs() -> Vec<JobId>;
 
     GetProviders() -> Vec<ProviderId>;
 

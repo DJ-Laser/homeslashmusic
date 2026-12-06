@@ -173,7 +173,7 @@ impl TrackGainFactors {
 
 #[derive(Debug)]
 pub enum SourceEvent {
-    Seeked(Duration),
+    Seek(Duration),
     LoopError(RodioSeekError),
     Finished,
     Skipped,
@@ -258,7 +258,7 @@ where
                 .map_err(|error| SeekError::SeekFailed(error.to_string()));
 
             if res.is_ok() {
-                let _ = self.source_tx.try_send(SourceEvent::Seeked(seek_position));
+                let _ = self.source_tx.try_send(SourceEvent::Seek(seek_position));
             }
 
             let _ = tx.send(res);

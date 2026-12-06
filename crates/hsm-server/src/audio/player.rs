@@ -8,10 +8,10 @@ use std::{
 
 use float_cmp::approx_eq;
 use hsm_ipc::{
-    Event, InsertPosition, LoopMode, PlaybackState, QueuedTrack, QueuedTrackId, SeekOffset,
-    SeekPosition,
+    ControlsEvent, Event, InsertPosition, LoopMode, PlaybackEvent, PlaybackState, QueuedTrack,
+    QueuedTrackId, SeekOffset, SeekPosition,
 };
-use log::{debug, error};
+use log::error;
 use rodio::mixer::Mixer;
 use smol::channel;
 use thiserror::Error;
@@ -32,28 +32,14 @@ use crate::{
 
 #[derive(Debug, Error)]
 pub enum PlayerError {
-    /// Should never happen since the player managers both ends of the channel
-    #[error("Internal Player Error: SourceEvent channel closed")]
-    SourceChannelClosed,
-
-    /// Since we use an unbounded channel, an error means it must be closed
-    #[error("Event channel closed")]
-    EventChannelClosed,
-
     #[error("Failed to load track: {0}")]
     LoadTrack(#[from] LoadTrackError),
 
     #[error("Track id {0} not in track list")]
     TrackIdNotFound(QueuedTrackId),
 
-    #[error("failed to seek: ")]
+    #[error("Failed to seek: {0}")]
     SeekFailed(#[from] SeekError),
-}
-
-impl PlayerError {
-    pub fn is_recoverable(&self) -> bool {
-        !matches!(self, Self::SourceChannelClosed | Self::EventChannelClosed)
-    }
 }
 
 #[derive(Debug)]
@@ -113,10 +99,31 @@ impl Player {
         (player, audio_source)
     }
 
-    fn emit(&self, event: Event) {
-        if self.event_tx.try_broadcast(event).is_err() {
-            error!("Player event channel closed");
+    fn emit(&self, event: hsm_ipc::Event) {
+        match self.event_tx.try_broadcast(event) {
+            Ok(_) | Err(async_broadcast::TrySendError::Inactive(_)) => (),
+            Err(async_broadcast::TrySendError::Full(_)) => {
+                error!("Player event channel full");
+            }
+            Err(async_broadcast::TrySendError::Closed(_)) => {
+                error!("Player event channel closed");
+            }
         }
+    }
+
+    fn emit_playback(&self, event: PlaybackEvent) {
+        self.emit(hsm_ipc::Event::Playback(event));
+    }
+
+    fn emit_controls(&self, event: ControlsEvent) {
+        self.emit(hsm_ipc::Event::Controls(event));
+    }
+
+    fn emit_current_track_at_start(&self) {
+        let current_track = self.current_track();
+        self.emit_playback(PlaybackEvent::CurrentTrack(
+            current_track.map(|track| (track, Duration::ZERO)),
+        ));
     }
 
     fn clear_source_queue(&self) {
@@ -259,8 +266,7 @@ impl Player {
         let prev_state = self.controls.set_playback_state(new_state);
 
         if prev_state != new_state {
-            self.emit(Event::PlaybackStateChanged(new_state));
-            debug!("Setting playback state to {new_state:?}");
+            self.emit_playback(PlaybackEvent::PlaybackState(new_state));
         }
 
         prev_state
@@ -322,6 +328,8 @@ impl Player {
             self.queue_current_track(false).await;
         }
 
+        self.emit_current_track_at_start();
+
         true
     }
 
@@ -338,9 +346,6 @@ impl Player {
     }
 
     async fn stop_or_wrap_track(&self, reverse: bool) {
-        let printed_position = if reverse { "beginning" } else { "end" };
-        let printed_loop_position = if reverse { "end" } else { "beginning" };
-
         let should_loop = !matches!(self.controls.loop_mode(), LoopMode::None);
 
         // Don't skip to end if loop is off
@@ -353,13 +358,10 @@ impl Player {
         self.current_track_index.store(new_index, Ordering::Release);
 
         if should_loop {
-            debug!("Track list reached {printed_position}, looping to {printed_loop_position}");
-
             if !self.is_stopped() {
                 self.queue_current_track(false).await;
             }
         } else {
-            debug!("Track list reached {printed_position}, stopping");
             self.stop();
         }
     }
@@ -410,17 +412,17 @@ impl Player {
     }
 
     pub async fn set_shuffle(&self, shuffle: bool) {
-        let prev_shuffle = self.shuffle();
+        let prev_shuffle = self.tracks.set_shuffle(shuffle);
         if shuffle != prev_shuffle {
             let current_index = self.current_track_index.load(Ordering::Acquire);
-            let new_index = self.tracks.set_shuffle(shuffle, current_index);
+            let new_index = self.tracks.arrange_tracks(shuffle, current_index);
 
             self.refresh_replay_gain();
 
             self.current_track_index.store(new_index, Ordering::Release);
 
-            self.emit(Event::ShuffleChanged(shuffle));
-            debug!("Shuffle set to {shuffle}");
+            self.emit_controls(ControlsEvent::Shuffle(shuffle));
+            self.emit(hsm_ipc::Event::QueueModified);
 
             if !self.is_stopped() {
                 let current_track_index = self.current_track_index.load(Ordering::Acquire);
@@ -441,8 +443,7 @@ impl Player {
         let prev_mode = self.controls.set_loop_mode(loop_mode);
 
         if loop_mode != prev_mode {
-            self.emit(Event::LoopModeChanged(loop_mode));
-            debug!("Loop mode set to {loop_mode:?}");
+            self.emit_controls(ControlsEvent::LoopMode(loop_mode));
         }
     }
 
@@ -455,8 +456,7 @@ impl Player {
         let prev_volume = self.controls.set_volume(clamped_volume);
 
         if approx_eq!(f32, clamped_volume, prev_volume) {
-            self.emit(Event::VolumeChanged(clamped_volume));
-            debug!("volume set to {volume:?}");
+            self.emit_controls(ControlsEvent::Volume(clamped_volume));
         }
     }
 
@@ -473,8 +473,6 @@ impl Player {
             .seek(seek_position)
             .await
             .map_err(|_| SeekError::ErrorChannelClosed)??;
-
-        debug!("Seeked {seek_position:?}");
 
         Ok(())
     }
@@ -511,7 +509,9 @@ impl Player {
         self.stop();
         self.tracks.clear();
         self.current_track_index.store(0, Ordering::Release);
-        debug!("Clearing track list");
+
+        self.emit(hsm_ipc::Event::QueueModified);
+        self.emit_playback(PlaybackEvent::CurrentTrack(None));
     }
 
     /// Inserts new tracks at a specified position in the track list
@@ -531,16 +531,21 @@ impl Player {
             })
             .collect();
 
-        let (new_current_index, first_id) =
+        let (new_current_index, first_id, needs_load) =
             self.tracks
                 .insert_tracks(current_index, position, tracks, set_as_current)?;
 
         self.current_track_index
             .store(new_current_index, Ordering::Release);
 
-        // If the track list was replaced, a new song must begin playing
-        if set_as_current && !self.is_stopped() {
-            self.queue_current_track(false).await;
+        self.emit(hsm_ipc::Event::QueueModified);
+
+        if needs_load {
+            if !self.is_stopped() {
+                self.queue_current_track(false).await;
+            }
+
+            self.emit_current_track_at_start();
         }
 
         Ok(first_id)
@@ -552,22 +557,18 @@ impl Player {
                 .source_rx
                 .recv()
                 .await
-                .map_err(|_| PlayerError::SourceChannelClosed)?;
+                .expect("Source channel should never close");
 
             if event.indicates_end()
                 && !matches!(event, SourceEvent::Skipped)
                 && let Err(error) = self.go_to_next_track().await
             {
-                if error.is_recoverable() {
-                    error!("{error}");
-                } else {
-                    return Err(error);
-                }
+                error!("{error}");
             }
 
             match event {
                 SourceEvent::LoopError(error) => error!("Error looping source: {error}"),
-                SourceEvent::Seeked(position) => self.emit(Event::Seeked(position)),
+                SourceEvent::Seek(position) => self.emit_playback(PlaybackEvent::Seek(position)),
                 _ => (),
             }
         }

@@ -7,7 +7,7 @@ use std::{
 
 use futures_concurrency::concurrent_stream::{ConcurrentStream, IntoConcurrentStream};
 use hsm_ipc::{
-    AlbumDetails, AlbumSummary, ArtistDetails, ArtistSummary, LoopMode, PlaybackState,
+    AlbumDetails, AlbumSummary, ArtistDetails, ArtistSummary, JobId, LoopMode, PlaybackState,
     PlaylistDetails, PlaylistSummary, ProviderId, QueuedTrack, QueuedTrackId, SearchResult,
     SeekPosition, SongDetails, SongSummary, TrackDetails, TrackGroupDetails, TrackGroupSummary,
     TrackSummary, requests, server::RequestHandler,
@@ -330,27 +330,28 @@ impl RequestHandler for AppHandle {
     async fn handle_update_database(
         &self,
         _request: requests::UpdateDatabase,
-    ) -> Result<(), hsm_ipc::ProtocolError> {
-        let executor = self.executor.clone();
-        let handle = self.database.clone();
-        self.executor
-            .spawn(async move { handle.update(executor, None).await })
-            .detach();
+    ) -> Result<JobId, hsm_ipc::ProtocolError> {
+        let (job_id, task) = self.database.spawn_update(&self.executor, None);
+        task.detach();
 
-        Ok(())
+        Ok(job_id)
     }
 
     async fn handle_update_providers(
         &self,
         requests::UpdateProviders(providers): requests::UpdateProviders,
-    ) -> Result<(), hsm_ipc::ProtocolError> {
-        let executor = self.executor.clone();
-        let handle = self.database.clone();
-        self.executor
-            .spawn(async move { handle.update(executor, Some(providers)).await })
-            .detach();
+    ) -> Result<JobId, hsm_ipc::ProtocolError> {
+        let (job_id, task) = self.database.spawn_update(&self.executor, Some(providers));
+        task.detach();
 
-        Ok(())
+        Ok(job_id)
+    }
+
+    async fn handle_active_jobs(
+        &self,
+        _request: requests::ActiveJobs,
+    ) -> Result<Vec<JobId>, hsm_ipc::ProtocolError> {
+        Ok(self.database.active_job_ids())
     }
 
     async fn handle_get_providers(

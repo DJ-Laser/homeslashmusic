@@ -1,19 +1,19 @@
 mod conversions;
 mod mpris_impl;
 
-use futures_concurrency::future::Race as _;
-use hsm_ipc::Event;
+use std::time::Duration;
+
+use hsm_ipc::{ControlsEvent, Event, PlaybackEvent};
 use mpris_impl::MprisImpl;
 use mpris_server::{
     Property, Server, Signal,
     zbus::{self},
 };
-use smol::channel::{self};
 use thiserror::Error;
 
 use crate::{
     AppHandle,
-    mpris::conversions::{as_dbus_time, as_loop_status, as_playback_status},
+    mpris::conversions::{as_dbus_time, as_loop_status, as_playback_status, generate_metadata},
 };
 
 #[derive(Debug, Error)]
@@ -33,31 +33,55 @@ pub const BUS_NAME_SUFFIX: &str = "dev.djlaser.HomeSlashMusic";
 
 async fn on_event(event: Event, server: &Server<MprisImpl>) -> Result<(), MprisServerError> {
     match event {
-        Event::PlaybackStateChanged(playback_state) => {
+        Event::Playback(PlaybackEvent::PlaybackState(playback_state)) => {
             server
                 .properties_changed([Property::PlaybackStatus(as_playback_status(playback_state))])
                 .await?;
         }
-        Event::LoopModeChanged(loop_mode) => {
-            server
-                .properties_changed([Property::LoopStatus(as_loop_status(loop_mode))])
-                .await?;
-        }
-        Event::ShuffleChanged(shuffle) => {
-            server
-                .properties_changed([Property::Shuffle(shuffle)])
-                .await?;
-        }
-        Event::VolumeChanged(volume) => {
-            server
-                .properties_changed([Property::Volume(volume.into())])
-                .await?;
-        }
-        Event::Seeked(position) => {
+        Event::Playback(PlaybackEvent::Seek(position)) => {
             server
                 .emit(Signal::Seeked {
                     position: as_dbus_time(position),
                 })
+                .await?;
+        }
+        Event::Playback(PlaybackEvent::CurrentTrack(current_track)) => {
+            if let Some((current_track, position)) = current_track {
+                server
+                    .properties_changed([Property::Metadata(generate_metadata(current_track))])
+                    .await?;
+
+                if position != Duration::ZERO {
+                    server
+                        .emit(Signal::Seeked {
+                            position: as_dbus_time(position),
+                        })
+                        .await?;
+                }
+            } else {
+                server
+                    .properties_changed([Property::Metadata(
+                        mpris_server::Metadata::builder()
+                            .trackid(mpris_server::TrackId::NO_TRACK)
+                            .build(),
+                    )])
+                    .await?;
+            }
+        }
+
+        Event::Controls(ControlsEvent::LoopMode(loop_mode)) => {
+            server
+                .properties_changed([Property::LoopStatus(as_loop_status(loop_mode))])
+                .await?;
+        }
+        Event::Controls(ControlsEvent::Shuffle(shuffle)) => {
+            server
+                .properties_changed([Property::Shuffle(shuffle)])
+                .await?;
+        }
+        Event::Controls(ControlsEvent::Volume(volume)) => {
+            server
+                .properties_changed([Property::Volume(volume.into())])
                 .await?;
         }
 
@@ -68,32 +92,13 @@ async fn on_event(event: Event, server: &Server<MprisImpl>) -> Result<(), MprisS
 }
 
 pub async fn run_mpris_server(handle: AppHandle) -> Result<(), MprisServerError> {
-    let (quit_tx, quit_rx) = channel::bounded(1);
     let mut event_rx = handle.subscribe();
 
-    let server =
-        Server::new_with_track_list(BUS_NAME_SUFFIX, MprisImpl::new(handle, quit_tx)).await?;
+    let server = Server::new_with_track_list(BUS_NAME_SUFFIX, MprisImpl::new(handle)).await?;
 
-    let mut quit = false;
     loop {
-        (
-            async {
-                let _ = quit_rx.recv().await;
-                quit = true;
-            },
-            async {
-                if let Ok(event) = event_rx.recv().await {
-                    let _ = on_event(event, &server).await;
-                }
-            },
-        )
-            .race()
-            .await;
-
-        if quit {
-            break;
+        if let Ok(event) = event_rx.recv().await {
+            let _ = on_event(event, &server).await;
         }
     }
-
-    Ok(())
 }

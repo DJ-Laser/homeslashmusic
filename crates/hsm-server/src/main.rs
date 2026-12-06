@@ -72,9 +72,9 @@ async fn run_servers(executor: Arc<Executor<'static>>) -> Result<(), MainError> 
     event_tx.set_overflow(true);
     event_tx.set_await_active(false);
 
-    let player = start_audio_server(config.player, event_tx).await?;
+    let player = start_audio_server(config.player, event_tx.clone()).await?;
     let (database, database_autosaver) =
-        database::load_or_init_database(&executor, config.database).await?;
+        database::load_or_init_database(&executor, config.database, event_tx).await?;
 
     let handle = AppHandle {
         executor,

@@ -4,7 +4,6 @@ use mpris_server::{
     PlayerInterface, RootInterface, TrackListInterface,
     zbus::{self, fdo},
 };
-use smol::channel::{self};
 
 use crate::{
     AppHandle,
@@ -24,12 +23,11 @@ impl From<PlayerError> for fdo::Error {
 
 pub struct MprisImpl {
     handle: AppHandle,
-    quit_tx: channel::Sender<()>,
 }
 
 impl MprisImpl {
-    pub fn new(handle: AppHandle, quit_tx: channel::Sender<()>) -> Self {
-        Self { handle, quit_tx }
+    pub fn new(handle: AppHandle) -> Self {
+        Self { handle }
     }
 
     fn unsupported<T>(message: &str) -> fdo::Result<T> {
@@ -38,10 +36,6 @@ impl MprisImpl {
 
     fn unsupported_set<T>(message: &str) -> zbus::Result<T> {
         Self::unsupported(message).map_err(zbus::Error::from)
-    }
-
-    fn channel_closed_error<T>(_t: T) -> fdo::Error {
-        fdo::Error::Failed("Channel was unexpectedly closed".into())
     }
 }
 
@@ -66,16 +60,11 @@ impl RootInterface for MprisImpl {
     }
 
     async fn quit(&self) -> fdo::Result<()> {
-        match self.quit_tx.try_send(()) {
-            Err(channel::TrySendError::Closed(e)) => Err(Self::channel_closed_error(e)),
-
-            // If the channel is full, a quit message was already sent
-            Ok(()) | Err(channel::TrySendError::Full(())) => Ok(()),
-        }
+        Self::unsupported("Quit is not supported")
     }
 
     async fn can_quit(&self) -> fdo::Result<bool> {
-        Ok(true)
+        Ok(false)
     }
 
     async fn fullscreen(&self) -> fdo::Result<bool> {

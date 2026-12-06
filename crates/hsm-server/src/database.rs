@@ -4,13 +4,18 @@ mod sources;
 mod store;
 
 use std::{
+    collections::HashSet,
     mem,
-    sync::{Arc, RwLock},
+    sync::{
+        Arc, Mutex, RwLock,
+        atomic::{AtomicU32, Ordering},
+    },
 };
 
+use hsm_ipc::JobId;
 use log::{error, info, warn};
 use smol::{
-    Executor,
+    Executor, Task,
     channel::{self},
 };
 use thiserror::Error;
@@ -42,9 +47,13 @@ struct DatabaseState {
 
 #[derive(Debug)]
 struct MusicDatabase {
+    next_job_id: AtomicU32,
+    active_jobs: Mutex<HashSet<JobId>>,
+
     state: RwLock<DatabaseState>,
     mbid_wake_tx: channel::Sender<()>,
     autosave_wake_tx: channel::Sender<()>,
+    event_tx: async_broadcast::Sender<hsm_ipc::Event>,
 }
 
 #[derive(Debug, Clone)]
@@ -130,17 +139,59 @@ impl DatabaseHandle {
         })
     }
 
-    pub async fn update(
+    fn emit(&self, event: hsm_ipc::DatabaseEvent) {
+        match self
+            .0
+            .event_tx
+            .try_broadcast(hsm_ipc::Event::Database(event))
+        {
+            Ok(_) | Err(async_broadcast::TrySendError::Inactive(_)) => (),
+            Err(async_broadcast::TrySendError::Full(_)) => {
+                error!("Player event channel full");
+            }
+            Err(async_broadcast::TrySendError::Closed(_)) => {
+                error!("Player event channel closed");
+            }
+        }
+    }
+
+    pub fn spawn_update(
         &self,
-        executor: Arc<Executor<'static>>,
+        executor: &Arc<Executor<'static>>,
         providers: Option<Vec<hsm_ipc::ProviderId>>,
-    ) {
-        sources::update_sources(
-            executor,
-            self.clone(),
-            providers.map(|providers| providers.into_iter().map(Into::into).collect()),
-        )
-        .await;
+    ) -> (JobId, Task<()>) {
+        let job_id = JobId(self.0.next_job_id.fetch_add(1, Ordering::Relaxed));
+        self.0.active_jobs.lock().unwrap().insert(job_id.clone());
+
+        let task_executor = executor.clone();
+        let task_handle = self.clone();
+        let task_job_id = job_id.clone();
+
+        let task = executor.spawn(async move {
+            task_handle.emit(hsm_ipc::DatabaseEvent::UpdateStarted(task_job_id.clone()));
+
+            sources::update_sources(
+                task_executor,
+                task_handle.clone(),
+                providers.map(|providers| providers.into_iter().map(Into::into).collect()),
+            )
+            .await;
+
+            task_handle
+                .0
+                .active_jobs
+                .lock()
+                .unwrap()
+                .remove(&task_job_id);
+
+            task_handle.emit(hsm_ipc::DatabaseEvent::UpdateFinished(task_job_id));
+        });
+
+        (job_id, task)
+    }
+
+    pub fn active_job_ids(&self) -> Vec<JobId> {
+        self.0.active_jobs.lock().unwrap().iter().cloned().collect()
     }
 
     pub fn get_track(
@@ -227,6 +278,7 @@ fn start_database(
     executor: &Arc<Executor<'static>>,
     store: DatabaseStore,
     config: DatabaseConfig,
+    event_tx: async_broadcast::Sender<hsm_ipc::Event>,
 ) -> (DatabaseHandle, AutosaveTask) {
     store.check_integrity();
 
@@ -234,9 +286,13 @@ fn start_database(
     let (autosave_wake_tx, autosave_wake_rx) = channel::bounded(1);
 
     let handle = DatabaseHandle(Arc::new(MusicDatabase {
+        next_job_id: AtomicU32::new(0),
+        active_jobs: Mutex::new(HashSet::new()),
+
         state: RwLock::new(DatabaseState { config, store }),
         mbid_wake_tx,
         autosave_wake_tx: autosave_wake_tx.clone(),
+        event_tx,
     }));
 
     executor
@@ -255,6 +311,7 @@ fn start_database(
 pub async fn load_or_init_database(
     executor: &Arc<Executor<'static>>,
     config: DatabaseConfig,
+    event_tx: async_broadcast::Sender<hsm_ipc::Event>,
 ) -> Result<(DatabaseHandle, AutosaveTask), LoadDbError> {
     let store = load_db(config.database_file_path.clone()).await?;
 
@@ -264,7 +321,7 @@ pub async fn load_or_init_database(
             "Loaded database file from {}",
             config.database_file_path.display()
         );
-        start_database(executor, store, config)
+        start_database(executor, store, config, event_tx)
     } else {
         info!(
             "Database file not found at {}",
@@ -274,7 +331,7 @@ pub async fn load_or_init_database(
             "Initializing blank database at {}",
             config.database_file_path.display()
         );
-        start_database(executor, DatabaseStore::default(), config)
+        start_database(executor, DatabaseStore::default(), config, event_tx)
     };
 
     Ok(handle)

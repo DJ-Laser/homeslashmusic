@@ -116,6 +116,12 @@ impl TrackListInner {
         self.track_list.len()
     }
 
+    pub fn is_empty(&self) -> bool {
+        debug_assert_eq!(self.track_list.len(), self.shuffled_track_indicies.len());
+
+        self.track_list.is_empty()
+    }
+
     /// Inserts tracks into the `track_list`
     /// Does not insert shuffle indicies, instead returns an iterator of shuffle indicies to insert
     /// These indicies must be added into `shuffled_track_indicies` before calling any other method
@@ -123,7 +129,7 @@ impl TrackListInner {
         &mut self,
         index: usize,
         tracks: Vec<ProcessedInsertTrackData>,
-    ) -> impl Iterator<Item = usize> {
+    ) -> impl Iterator<Item = usize> + use<> {
         debug_assert_eq!(self.track_list.len(), self.shuffled_track_indicies.len());
 
         let num_tracks = tracks.len();
@@ -144,7 +150,7 @@ impl TrackListInner {
         }
 
         // return shuffle indicies corresponding to the inserted tracks
-        index..index + num_tracks
+        index..(index + num_tracks)
     }
 
     /// Shuffles the `shuffled_track_indicies`
@@ -266,19 +272,23 @@ impl TrackList {
         self.shuffle_enabled.load(Ordering::Acquire)
     }
 
+    /// Returns the previous `shuffle_enabled` value
+    pub fn set_shuffle(&self, shuffle: bool) -> bool {
+        self.shuffle_enabled.swap(shuffle, Ordering::AcqRel)
+    }
+
     /// Returns the new position of `current_index` after the shuffle/order
-    pub fn set_shuffle(&self, shuffle: bool, current_index: usize) -> usize {
+    pub fn arrange_tracks(&self, shuffle: bool, current_index: usize) -> usize {
         let mut inner = self.inner.lock().unwrap();
-        self.shuffle_enabled.store(shuffle, Ordering::Release);
 
         if shuffle {
             inner.shuffle_tracks(current_index, &mut rand::rng())
         } else {
             // After `order_tracks` is run `shuffled_track_indicies` maps exactly to `track_list`
-            let track_index = if inner.len() != 0 {
-                inner.shuffled_track_indicies[current_index]
-            } else {
+            let track_index = if inner.is_empty() {
                 0
+            } else {
+                inner.shuffled_track_indicies[current_index]
             };
 
             inner.order_tracks();
@@ -292,48 +302,49 @@ impl TrackList {
         self.len.store(0, Ordering::Release);
     }
 
-    /// Returns the new position of `current_index`
+    /// Returns the new position of `current_index`, the id of the first added track, and whether the current track changed
     pub fn insert_tracks(
         &self,
         current_index: usize,
         position: InsertPosition,
         tracks: Vec<ProcessedInsertTrackData>,
         set_as_current: bool,
-    ) -> Result<(usize, Option<QueuedTrackId>), PlayerError> {
+    ) -> Result<(usize, Option<QueuedTrackId>, bool), PlayerError> {
         let mut inner = self.inner.lock().unwrap();
 
-        let track_list_started_empty = inner.len() == 0;
+        let track_list_started_empty = inner.is_empty();
+        let unshuffled_current_index = inner
+            .shuffled_track_indicies
+            .get(current_index)
+            .copied()
+            .unwrap_or(0);
 
-        let insert_index = match position {
+        let unshuffled_insert_index = match position {
             InsertPosition::After(track_id) => {
                 let track_index = inner
                     .track_list
                     .iter()
                     .map(|track| track.id)
-                    .find(|id| *id == track_id)
-                    .ok_or(PlayerError::TrackIdNotFound(track_id))?
-                    .0;
+                    .position(|id| id == track_id)
+                    .ok_or(PlayerError::TrackIdNotFound(track_id))?;
 
                 track_index + 1
             }
             InsertPosition::Next => {
                 // Insert tracks into the tracks list after the current song, even if it has been shuffled
-                let current_track_index = if track_list_started_empty {
+                if track_list_started_empty {
                     0
                 } else {
-                    inner.shuffled_track_indicies[current_index]
-                };
-
-                current_track_index.saturating_add_signed(1)
+                    unshuffled_current_index.saturating_add_signed(1)
+                }
             }
             InsertPosition::Start => 0,
             InsertPosition::End => inner.len(),
         };
 
-        let shuffle_indicies: Vec<usize> = inner.insert_tracks(insert_index, tracks).collect();
+        let shuffle_indicies = inner.insert_tracks(unshuffled_insert_index, tracks);
         let shuffled_track_indicies = &mut inner.shuffled_track_indicies;
 
-        let mut new_current_index = current_index;
         if self.shuffle_enabled.load(Ordering::Acquire) {
             let mut rng = rand::rng();
 
@@ -342,30 +353,36 @@ impl TrackList {
                 let new_index = rng.random_range(0..=shuffled_track_indicies.len());
 
                 shuffled_track_indicies.insert(new_index, shuffle_index);
-                if new_index <= new_current_index {
-                    new_current_index += 1;
-                }
             }
         } else {
-            if insert_index <= new_current_index {
-                new_current_index += shuffle_indicies.len();
-            }
-
-            shuffled_track_indicies.splice(insert_index..insert_index, shuffle_indicies);
+            shuffled_track_indicies.splice(
+                unshuffled_insert_index..unshuffled_insert_index,
+                shuffle_indicies,
+            );
         }
+
+        let new_current_index = shuffled_track_indicies
+            .iter()
+            .position(|&idx| {
+                idx == (if set_as_current {
+                    unshuffled_insert_index
+                } else {
+                    unshuffled_current_index
+                })
+            })
+            .unwrap_or(0);
 
         self.len.store(inner.len(), Ordering::Release);
 
-        if set_as_current {
-            new_current_index = insert_index;
-        }
-
-        let first_id = inner.track_list.first().map(|track| track.id);
+        let first_id = inner
+            .track_list
+            .get(unshuffled_insert_index)
+            .map(|track| track.id);
 
         if track_list_started_empty {
-            Ok((0, first_id))
+            Ok((0, first_id, !inner.is_empty()))
         } else {
-            Ok((new_current_index, first_id))
+            Ok((new_current_index, first_id, set_as_current))
         }
     }
 
