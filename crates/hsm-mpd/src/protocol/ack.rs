@@ -1,0 +1,50 @@
+use thiserror::Error;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum ErrorKind {
+    NotList = 1,
+    Arg = 2,
+    Password = 3,
+    Permission = 4,
+    Unknown = 5,
+
+    NoExist = 50,
+    PlaylistMax = 51,
+    System = 52,
+    PlaylistLoad = 53,
+    UpdateAlready = 54,
+    PlayerSync = 55,
+    Exist = 56,
+}
+
+impl ErrorKind {
+    pub const fn code(self) -> u8 {
+        self as u8
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[error("ACK [{}@{command_index}] {{{command}}} {message}", kind.code())]
+pub struct ProtocolError {
+    pub kind: ErrorKind,
+    pub command_index: usize,
+    pub command: String,
+    pub message: String,
+}
+
+pub struct CommandError {
+    pub kind: ErrorKind,
+    pub message: String,
+}
+
+impl CommandError {
+    pub fn with_context(self, command_index: usize, command: String) -> ProtocolError {
+        ProtocolError {
+            kind: self.kind,
+            command_index,
+            command,
+            message: self.message,
+        }
+    }
+}

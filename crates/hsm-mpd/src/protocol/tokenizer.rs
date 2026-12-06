@@ -1,0 +1,217 @@
+use std::mem;
+
+use crate::protocol::ack::{CommandError, ErrorKind};
+
+pub struct Tokenizer<'a> {
+    input: &'a mut str,
+}
+
+impl<'a> Tokenizer<'a> {
+    pub fn new(input: &'a mut str) -> Self {
+        Self { input }
+    }
+
+    pub fn command_name(&mut self) -> Result<&'a str, CommandError> {
+        let command_name = self.next_word()?;
+        let Some(command_name) = command_name else {
+            return Err(CommandError {
+                kind: ErrorKind::Unknown,
+                message: "No command given".into(),
+            });
+        };
+
+        Ok(command_name)
+    }
+
+    pub fn params(&mut self, len: usize, command_name: &str) -> Result<Vec<&'a str>, CommandError> {
+        let mut params = Vec::with_capacity(len);
+
+        while let Some(param) = self.next_param()? {
+            if params.len() == len {
+                return Err(CommandError {
+                    kind: ErrorKind::Arg,
+                    message: format!("too many arguments for \"{command_name}\""),
+                });
+            }
+
+            params.push(param);
+        }
+
+        Ok(params)
+    }
+
+    fn peek(&mut self) -> Option<char> {
+        self.input.chars().next()
+    }
+
+    fn trim_start(&mut self) {
+        let s = mem::take(&mut self.input);
+        let trimmed_len = s.trim_ascii_start().len();
+        let start = s.len() - trimmed_len;
+        self.input = &mut s[start..];
+    }
+
+    fn next_word(&mut self) -> Result<Option<&'a str>, CommandError> {
+        let Some(c) = self.peek() else {
+            return Ok(None);
+        };
+
+        if !c.is_ascii_alphabetic() {
+            return Err(CommandError {
+                kind: ErrorKind::Unknown,
+                message: "Letter expected".into(),
+            });
+        }
+
+        let mut chars = self.input.char_indices().skip(1);
+        let split_idx = loop {
+            let Some((idx, c)) = chars.next() else {
+                break self.input.len();
+            };
+
+            if c.is_ascii_whitespace() {
+                break idx;
+            }
+
+            if !(c.is_ascii_alphanumeric() || c == '_') {
+                return Err(CommandError {
+                    kind: ErrorKind::Unknown,
+                    message: "Invalid word character".into(),
+                });
+            }
+        };
+
+        let s = mem::take(&mut self.input);
+        let (word, rest) = s.split_at_mut(split_idx);
+        self.input = rest;
+        self.trim_start();
+
+        Ok(Some(word))
+    }
+
+    fn next_quoted(&mut self) -> Result<Option<&'a str>, CommandError> {
+        let Some(c) = self.peek() else {
+            return Ok(None);
+        };
+
+        if c != '"' {
+            return Err(CommandError {
+                kind: ErrorKind::Arg,
+                message: "'\"' expected".into(),
+            });
+        }
+
+        let string = {
+            // SAFETY: '\\', and '"' are 1-byte ASCII characters.
+            // In UTF-8, ASCII characters cannot be part of a multi-byte sequence.
+            // Shifting bytes after removing 0x5C preserves valid UTF-8 boundaries.
+            let bytes = unsafe { mem::take(&mut self.input).as_bytes_mut() };
+
+            let mut read = 1;
+            let mut write = 0;
+
+            let reached_end = loop {
+                if read == bytes.len() {
+                    break true;
+                }
+
+                let byte = bytes[read];
+
+                if byte == b'\\' {
+                    // Skip the backslash and escape the next character
+                    read += 1;
+                    if read == bytes.len() {
+                        break true;
+                    }
+                } else if byte == b'"' {
+                    // Consume the closing quote but don't write it
+                    read += 1;
+                    break false;
+                }
+
+                // `write` will always be less than or equal to `read`
+                let byte = bytes[read];
+                bytes[write] = byte;
+                read += 1;
+                write += 1;
+            };
+
+            let (string, rest) = bytes.split_at_mut(write);
+            let (_, rest) = rest.split_at_mut(read - write);
+
+            self.input = str::from_utf8_mut(rest).expect("Utf8 is handled properly");
+
+            if reached_end {
+                return Err(CommandError {
+                    kind: ErrorKind::Arg,
+                    message: "Missing closing '\"'".into(),
+                });
+            }
+
+            if let Some(c) = self.peek()
+                && !c.is_ascii_whitespace()
+            {
+                return Err(CommandError {
+                    kind: ErrorKind::Arg,
+                    message: "Space expected after closing '\"'".into(),
+                });
+            }
+
+            str::from_utf8_mut(string).expect("Utf8 is handled properly")
+        };
+
+        self.trim_start();
+
+        Ok(Some(string))
+    }
+
+    fn next_unquoted(&mut self) -> Result<Option<&'a str>, CommandError> {
+        fn is_valid_unquoted_char(c: char) -> bool {
+            c != '"' && c != '\''
+        }
+
+        let Some(c) = self.peek() else {
+            return Ok(None);
+        };
+
+        if c.is_ascii_whitespace() || !is_valid_unquoted_char(c) {
+            return Err(CommandError {
+                kind: ErrorKind::Arg,
+                message: "Invalid unquoted character".into(),
+            });
+        }
+
+        let mut chars = self.input.char_indices().skip(1);
+        let split_idx = loop {
+            let Some((idx, c)) = chars.next() else {
+                break self.input.len();
+            };
+
+            if c.is_ascii_whitespace() {
+                break idx;
+            }
+
+            if !is_valid_unquoted_char(c) {
+                return Err(CommandError {
+                    kind: ErrorKind::Arg,
+                    message: "Invalid unquoted character".into(),
+                });
+            }
+        };
+
+        let s = std::mem::take(&mut self.input);
+        let (unquoted, rest) = s.split_at_mut(split_idx);
+        self.input = rest;
+        self.trim_start();
+
+        Ok(Some(unquoted))
+    }
+
+    fn next_param(&mut self) -> Result<Option<&'a str>, CommandError> {
+        if let Some('"') = self.peek() {
+            self.next_quoted()
+        } else {
+            self.next_unquoted()
+        }
+    }
+}

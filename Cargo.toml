@@ -19,6 +19,7 @@ log = "0.4.35"
 paste = "1.0.15"
 float-cmp = "0.10.0"
 thiserror = "2.0.12"
+num-traits = "0.2.19"
 git-version = "0.3.9"
 directories = "6.0.0"
 env_logger = "0.11.11"
@@ -53,11 +54,9 @@ symphonia = { version = "0.5.4", features = ["mp3", "isomp4", "aac"] }
 musicbrainz_rs = { version = "0.14.0", features = ["async", "rustls"] }
 rodio = { version = "0.21.1", default-features = false, features = ["playback", "symphonia"] }
 
-[workspace.lints.rust]
-unsafe_code = "forbid"
-
 [workspace.lints.clippy]
 pedantic = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "deny"
 missing_panics_doc = "allow"
 missing_errors_doc = "allow"
 must_use_candidate = "allow"

@@ -1432,6 +1432,7 @@ dependencies = [
  "futures-concurrency",
  "hsm-ipc",
  "log",
+ "num-traits",
  "rand 0.9.5",
  "slotmap",
  "smol",
