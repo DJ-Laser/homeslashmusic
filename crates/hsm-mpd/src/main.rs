@@ -14,6 +14,7 @@ use thiserror::Error;
 
 use crate::{
     cli::Cli,
+    session::{SessionError, SessionManager},
     signals::{SignalHandler, SignalHandlerError},
     socket::SocketError,
 };
@@ -25,14 +26,26 @@ enum Error {
 
     #[error(transparent)]
     Socket(#[from] SocketError),
+
+    #[error(transparent)]
+    Session(#[from] SessionError),
 }
 
 async fn run(executor: &Arc<Executor<'static>>) -> Result<(), Error> {
     let mut signal_handler = SignalHandler::init()?;
 
+    let session_manager = Arc::new(SessionManager::new(session::builders::UnixSocket(
+        hsm_ipc::socket::socket_path().to_owned(),
+    )));
+
+    let event_listener = session_manager.events_listener().await?;
+
     (
         async {
-            socket::serve(executor).await?;
+            event_listener.read_events().await?;
+        },
+        async {
+            socket::serve(executor, &session_manager).await?;
             Ok(())
         },
         async {
@@ -61,9 +74,8 @@ fn main() -> ExitCode {
 
     info!("hsm-mpd shutting down");
 
-    if res.is_ok() {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::FAILURE
+    match res {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(_) => ExitCode::FAILURE,
     }
 }

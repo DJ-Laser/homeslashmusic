@@ -1,8 +1,8 @@
-use std::sync::{Arc, atomic::AtomicU64};
-
+use hsm_ipc::client::nonblocking::EventStream;
 use log::warn;
+use smol::io::{AsyncBufRead, AsyncWrite};
 
-use crate::protocol::IdleSubsystem;
+use crate::{protocol::IdleSubsystem, session::SessionError};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SubsystemMask(u16);
@@ -53,12 +53,17 @@ impl SubsystemMask {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SubsystemVersions {
-    pub versions: [u64; 8],
+    versions: [u32; 8],
 }
 
 impl SubsystemVersions {
+    pub fn get(&self, subsystem: IdleSubsystem) -> u32 {
+        self.versions[subsystem as usize]
+    }
+
     fn bump(&mut self, subsystem: IdleSubsystem) {
-        self.versions[subsystem as usize] += 1;
+        let version = &mut self.versions[subsystem as usize];
+        *version = version.wrapping_add(1);
     }
 
     /// Update self to the new versions and return the changed subsystems.
@@ -69,7 +74,8 @@ impl SubsystemVersions {
             let self_version = &mut self.versions[subsystem as usize];
             let new_version = new.versions[subsystem as usize];
 
-            if *self_version < new_version {
+            // new_version can wrap and end up lower than self_version
+            if *self_version != new_version {
                 *self_version = new_version;
                 changed = changed.insert(subsystem);
             }
@@ -79,14 +85,23 @@ impl SubsystemVersions {
     }
 }
 
-pub struct IdleManager {
+pub struct IdleEventListener<R, W> {
+    connection: EventStream<R, W>,
     notify_tx: async_watch::Sender<SubsystemVersions>,
-    versions: SubsystemVersions,
-    playlist_version: Arc<AtomicU64>,
 }
 
-impl IdleManager {
-    pub fn on_event(&mut self, event: hsm_ipc::Event) {
+impl<R, W> IdleEventListener<R, W> {
+    pub(super) fn new(
+        connection: EventStream<R, W>,
+        notify_tx: async_watch::Sender<SubsystemVersions>,
+    ) -> Self {
+        Self {
+            connection,
+            notify_tx,
+        }
+    }
+
+    fn on_event(&self, event: hsm_ipc::Event) {
         let subsystem = match event {
             hsm_ipc::Event::Controls(controls_event) => match controls_event {
                 hsm_ipc::ControlsEvent::LoopMode(_) | hsm_ipc::ControlsEvent::Shuffle(_) => {
@@ -110,8 +125,16 @@ impl IdleManager {
             }
         };
 
-        self.versions.bump(subsystem);
+        self.notify_tx
+            .send_modify(|versions| versions.bump(subsystem));
+    }
+}
 
-        let _ = self.notify_tx.send_replace(self.versions.clone());
+impl<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin> IdleEventListener<R, W> {
+    pub async fn read_events(mut self) -> Result<!, SessionError> {
+        loop {
+            let event = self.connection.next_event().await?;
+            self.on_event(event);
+        }
     }
 }

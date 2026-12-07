@@ -24,7 +24,7 @@ use crate::{AppHandle, audio::PlayerError, database::MissingDatabaseId};
 #[derive(Debug, Error)]
 pub enum IpcServerError {
     #[error(
-        "The homeslashmusic socket file was already present at {0}. is another `hsm-server` instance running?"
+        "The homeslashmusic socket file was already present at {0} Is another `hsm-server` instance running?"
     )]
     SocketInUse(PathBuf),
 

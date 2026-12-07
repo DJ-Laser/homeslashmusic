@@ -9,11 +9,14 @@ use log::{error, info, warn};
 use smol::{Executor, io::BufReader, net::unix::UnixListener, stream::StreamExt as _};
 use thiserror::Error;
 
-use crate::protocol::handle_client;
+use crate::{
+    protocol::handle_client,
+    session::{ConnectionBuilder, SessionManager},
+};
 
 #[derive(Debug, Error)]
 pub enum SocketError {
-    #[error("The mpd socket file was already present at {0}. is another mpd instance running?")]
+    #[error("The mpd socket file was already present at {0} Is another mpd instance running?")]
     SocketInUse(PathBuf),
 
     #[error("Failed to create mpd socket: {0}")]
@@ -50,7 +53,10 @@ fn cleanup_socket(socket_path: &Path) {
     _ = std::fs::remove_file(socket_path);
 }
 
-pub async fn serve(executor: &Arc<Executor<'static>>) -> Result<(), SocketError> {
+pub async fn serve(
+    executor: &Arc<Executor<'static>>,
+    session_manager: &Arc<SessionManager<impl ConnectionBuilder>>,
+) -> Result<(), SocketError> {
     let socket_path = mpd_socket_path();
 
     if is_socket_in_use(socket_path.to_owned()).await? {
@@ -76,12 +82,24 @@ pub async fn serve(executor: &Arc<Executor<'static>>) -> Result<(), SocketError>
                 error!("Failed accept mpd client connection: {error}");
             }
             Ok(stream) => {
+                let session_manager = session_manager.clone();
+
                 executor
                     .spawn(async move {
-                        let mut reader = BufReader::new(stream.clone());
-                        let mut writer = stream;
+                        let (reader, mut writer) = smol::io::split(stream);
+                        let mut reader = BufReader::new(reader);
 
-                        if let Err(error) = handle_client(&mut reader, &mut writer).await {
+                        let session = match session_manager.session().await {
+                            Ok(session) => session,
+                            Err(error) => {
+                                error!(
+                                    "Error creating connection to homeslashmusic for mpd client: {error}"
+                                );
+                                return;
+                            }
+                        };
+
+                        if let Err(error) = handle_client(&mut reader, &mut writer, session).await {
                             warn!("Error handling mpd client connection: {error}");
                         }
                     })

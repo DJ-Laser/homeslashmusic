@@ -133,9 +133,8 @@ fn main() -> ExitCode {
 
     info!("hsm-server shutting down");
 
-    if res.is_ok() {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::FAILURE
+    match res {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(_) => ExitCode::FAILURE,
     }
 }

@@ -10,9 +10,15 @@ use std::io;
 
 use smol::io::{AsyncBufRead, AsyncBufReadExt as _, AsyncWrite, AsyncWriteExt as _};
 
+use crate::session::ClientSession;
+
 const MPD_GREETING: &str = "OK MPD 0.25.0\n";
 
-pub async fn handle_client<R, W>(reader: &mut R, writer: &mut W) -> io::Result<()>
+pub async fn handle_client<R, W>(
+    reader: &mut R,
+    writer: &mut W,
+    session: ClientSession<impl AsyncBufRead + Unpin, impl AsyncWrite + Unpin>,
+) -> io::Result<()>
 where
     R: AsyncBufRead + Unpin,
     W: AsyncWrite + Unpin,
