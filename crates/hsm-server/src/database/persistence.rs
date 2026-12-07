@@ -1,18 +1,15 @@
 use std::{
     fs::{self, File},
-    io::{self, Write},
+    io::{self, Write as _},
     path::PathBuf,
     sync::Arc,
     time::Instant,
 };
 
 use crc::Crc;
-use futures_concurrency::future::Race;
+use futures_concurrency::future::Race as _;
 use log::{error, info};
-use smol::{
-    Executor, Task, Timer,
-    channel::{self},
-};
+use smol::{Executor, Task, Timer, channel};
 use thiserror::Error;
 
 use crate::database::{DatabaseHandle, store::DatabaseStore};
@@ -98,8 +95,10 @@ pub fn save_db_file(path: PathBuf, payload: &[u8]) -> Result<(), SaveDbError> {
         Ok(())
     })();
 
-    if res.is_err() {
-        let _ = fs::remove_file(tmp_path);
+    if res.is_err()
+        && let Err(error) = fs::remove_file(tmp_path)
+    {
+        error!("Failed to remove temporary database file during update failure: {error}");
     }
 
     res

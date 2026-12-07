@@ -35,7 +35,7 @@ pub async fn start_audio_server(
         let mut output_stream = match rodio::OutputStreamBuilder::open_default_stream() {
             Ok(s) => s,
             Err(e) => {
-                let _ = init_tx.send(Err(AudioServerError::from(e)));
+                _ = init_tx.send(Err(AudioServerError::from(e)));
                 return;
             }
         };
@@ -48,11 +48,11 @@ pub async fn start_audio_server(
             guard_tx,
         ));
 
-        let _ = init_tx.send(Ok(player));
+        _ = init_tx.send(Ok(player));
 
         // Block this thread until Player is dropped, then drop output_stream
         output_stream.log_on_drop(false);
-        let _ = guard_rx.recv_blocking();
+        let Err(channel::RecvError) = guard_rx.recv_blocking();
         info!("Dropping audio output stream, all audio will stop");
     });
 

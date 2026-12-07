@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{ArtistCredit, MusicBrainzId, PlaylistSummary, TrackGroupSummary, search_query};
 
-/// The databse identifier for an `Album`
+/// The databse identifier for an `Album`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AlbumId(pub u64);
 
@@ -27,7 +27,7 @@ pub struct AlbumDetails {
     pub genres: Vec<String>,
     pub artists: Option<ArtistCredit>,
 
-    /// Track groups with audio for this album across providers
+    /// Track groups with audio for this album across providers.
     pub track_groups: Vec<TrackGroupSummary>,
     pub in_playlists: Vec<PlaylistSummary>,
 }

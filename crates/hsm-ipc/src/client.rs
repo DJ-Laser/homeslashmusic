@@ -22,15 +22,15 @@ pub enum ClientError {
     #[error("Connection to server closed unexpectedly")]
     ConnectionClosed,
 
-    /// Server response could not be parsed
+    /// Server response could not be parsed.
     #[error(transparent)]
     ParseFailed(#[from] serde_json::Error),
 
-    /// Server response could be parsed, but server's response structure was invalid
+    /// Server response could be parsed, but server's response structure was invalid.
     #[error("Invalid response format from server: {0}")]
     BadFormat(String),
 
-    /// Client code used `BatchToken`s improperly
+    /// Client code used `BatchToken`s improperly.
     #[error("Invalid batch token usage: {0}")]
     BatchToken(String),
 

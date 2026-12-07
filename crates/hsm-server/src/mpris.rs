@@ -4,11 +4,9 @@ mod mpris_impl;
 use std::time::Duration;
 
 use hsm_ipc::{ControlsEvent, Event, PlaybackEvent};
+use log::error;
 use mpris_impl::MprisImpl;
-use mpris_server::{
-    Property, Server, Signal,
-    zbus::{self},
-};
+use mpris_server::{Property, Server, Signal, zbus};
 use thiserror::Error;
 
 use crate::{
@@ -20,9 +18,6 @@ use crate::{
 pub enum MprisServerError {
     #[error("Mpris server error: {0}")]
     DBus(#[from] zbus::Error),
-
-    #[error("Event channel closed")]
-    EventChannelClosed,
 }
 
 #[cfg(debug_assertions)]
@@ -97,8 +92,14 @@ pub async fn run_mpris_server(handle: AppHandle) -> Result<(), MprisServerError>
     let server = Server::new_with_track_list(BUS_NAME_SUFFIX, MprisImpl::new(handle)).await?;
 
     loop {
-        if let Ok(event) = event_rx.recv().await {
-            let _ = on_event(event, &server).await;
+        let Ok(event) = event_rx.recv().await else {
+            break;
+        };
+
+        if let Err(error) = on_event(event, &server).await {
+            error!("Error while handling mpris server event: {error}");
         }
     }
+
+    Ok(())
 }

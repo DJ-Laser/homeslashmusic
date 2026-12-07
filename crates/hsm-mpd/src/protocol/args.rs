@@ -136,7 +136,7 @@ impl SongRange {
         self.start() == 0 && self.is_open_ended()
     }
 
-    /// Get the number of items covered by this range
+    /// Get the number of items covered by this range.
     pub const fn len(&self) -> usize {
         self.0.end - self.0.start
     }

@@ -1,10 +1,10 @@
-use clap::CommandFactory;
+use clap::CommandFactory as _;
 use clap_complete::{generate_to, shells::Bash};
 use std::env;
 use std::io::Error;
 
 mod src {
-    #![allow(unused)]
+    #![allow(unused, reason = "build.rs imports types used only by main crate")]
     mod cli;
 
     pub use cli::Cli;

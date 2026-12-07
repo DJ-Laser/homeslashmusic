@@ -140,10 +140,16 @@ impl<'a> Tokenizer<'a> {
                 write += 1;
             };
 
-            let (string, rest) = bytes.split_at_mut(write);
+            #[expect(
+                clippy::unwrap_in_result,
+                reason = "Because Utf-8 is handled properly, this should never panic"
+            )]
+            let input = str::from_utf8_mut(bytes).expect("Utf8 is handled properly");
+
+            let (string, rest) = input.split_at_mut(write);
             let (_, rest) = rest.split_at_mut(read - write);
 
-            self.input = str::from_utf8_mut(rest).expect("Utf8 is handled properly");
+            self.input = rest;
 
             if reached_end {
                 return Err(CommandError {
@@ -161,7 +167,7 @@ impl<'a> Tokenizer<'a> {
                 });
             }
 
-            str::from_utf8_mut(string).expect("Utf8 is handled properly")
+            string
         };
 
         self.trim_start();

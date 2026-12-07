@@ -5,7 +5,7 @@ use crate::{
     search_query,
 };
 
-/// The databse identifier for a `Playlist`
+/// The databse identifier for a `Playlist`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlaylistId(pub u64);
 

@@ -17,22 +17,26 @@ slotmap::new_key_type! {
 }
 
 impl Display for PlaylistId {
+    #[expect(
+        clippy::use_debug,
+        reason = "slotmap debug formats as \"{idx}v{gen}\", which is a good key representation"
+    )]
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{:?}", self.0)
+        write!(f, "{self:?}")
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PlaylistEntry {
-    /// Play the specified track
+    /// Play the specified track.
     Track(TrackId),
-    /// Play the preferred track for the song
+    /// Play the preferred track for the song.
     Song(SongId),
-    /// Play the specified track group
+    /// Play the specified track group.
     TrackGroup(TrackGroupId),
-    /// Play the preferred track group for the album
+    /// Play the preferred track group for the album.
     Album(AlbumId),
-    /// Play the contents of the playlist
+    /// Play the contents of the playlist.
     Playlist(PlaylistId),
 }
 
@@ -42,7 +46,7 @@ pub struct DerivedPlaylistData {
 }
 
 impl DerivedPlaylistData {
-    /// Playlists this playlist is in
+    /// Playlists this playlist is in.
     pub fn in_playlists(&self) -> &Vec<PlaylistId> {
         &self.in_playlists
     }
@@ -54,19 +58,19 @@ impl DerivedPlaylistData {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PlaylistData {
-    /// The name of the this playlist's provider
+    /// The name of the this playlist's provider.
     pub provider: ProviderId,
-    /// The location of this playlist
+    /// The location of this playlist.
     pub location: PlaylistLocation,
-    /// All entries in the playlist, sorted by play order
+    /// All entries in the playlist, sorted by play order.
     pub entries: Vec<PlaylistEntry>,
-    /// Playlist data derrived other database entries
+    /// Playlist data derrived other database entries.
     #[serde(skip)]
     pub derived: DerivedPlaylistData,
 
-    /// Name of the playlist
+    /// Name of the playlist.
     pub title: String,
-    /// The genres associated with this playlist, sorted by relevance
+    /// The genres associated with this playlist, sorted by relevance.
     pub genres: Vec<String>,
 }
 

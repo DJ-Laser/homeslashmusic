@@ -47,7 +47,7 @@ async fn is_socket_in_use(socket_path: PathBuf) -> Result<bool, SocketError> {
 }
 
 fn cleanup_socket(socket_path: &Path) {
-    let _ = std::fs::remove_file(socket_path);
+    _ = std::fs::remove_file(socket_path);
 }
 
 pub async fn serve(executor: &Arc<Executor<'static>>) -> Result<(), SocketError> {

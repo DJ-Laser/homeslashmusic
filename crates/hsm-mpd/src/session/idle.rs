@@ -58,10 +58,10 @@ pub struct SubsystemVersions {
 
 impl SubsystemVersions {
     fn bump(&mut self, subsystem: IdleSubsystem) {
-        self.versions[subsystem as usize] += 1
+        self.versions[subsystem as usize] += 1;
     }
 
-    /// Update self to the new versions and return the changed subsystems
+    /// Update self to the new versions and return the changed subsystems.
     pub fn update(&mut self, new: &Self, filter: SubsystemMask) -> SubsystemMask {
         let mut changed = SubsystemMask::EMPTY;
 
@@ -112,6 +112,6 @@ impl IdleManager {
 
         self.versions.bump(subsystem);
 
-        let _ = self.notify_tx.send(self.versions.clone());
+        let _ = self.notify_tx.send_replace(self.versions.clone());
     }
 }

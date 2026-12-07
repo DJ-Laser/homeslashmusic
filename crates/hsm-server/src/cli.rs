@@ -13,7 +13,7 @@ pub enum Command {
     /// Check a config file for errors.
     /// Returns a non-zero exit code if the config file is invalid.
     Validate {
-        /// Path to a hsm-server config file
+        /// Path to a hsm-server config file.
         path: PathBuf,
     },
 }

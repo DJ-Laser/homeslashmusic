@@ -15,8 +15,12 @@ slotmap::new_key_type! {
 }
 
 impl Display for SongId {
+    #[expect(
+        clippy::use_debug,
+        reason = "slotmap debug formats as \"{idx}v{gen}\", which is a good key representation"
+    )]
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{:?}", self.0)
+        write!(f, "{self:?}")
     }
 }
 
@@ -28,17 +32,17 @@ pub struct DerivedSongData {
 }
 
 impl DerivedSongData {
-    /// The tracks that contain audio for this song
+    /// The tracks that contain audio for this song.
     pub fn tracks(&self) -> &Vec<TrackId> {
         &self.tracks
     }
 
-    /// Songs that are remixes/compilations of this song
+    /// Songs that are remixes/compilations of this song.
     pub fn related_to(&self) -> &HashMap<SongRelationship, Vec<SongId>> {
         &self.related_to
     }
 
-    /// Playlists this song is in
+    /// Playlists this song is in.
     pub fn in_playlists(&self) -> &Vec<PlaylistId> {
         &self.in_playlists
     }
@@ -52,25 +56,25 @@ impl DerivedSongData {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SongData {
-    /// The `MusicBrainzId` for this song
+    /// The `MusicBrainzId` for this song.
     pub mbid: MusicBrainzId,
-    /// Song data derrived other database entries
+    /// Song data derrived other database entries.
     #[serde(skip)]
     pub derived: DerivedSongData,
 
-    /// Name of the song
+    /// Name of the song.
     pub title: String,
-    /// The length of this song
+    /// The length of this song.
     pub length: Option<Duration>,
-    /// The date this song was released
+    /// The date this song was released.
     pub date: Option<String>,
 
     pub artists: ArtistCredit,
 
-    /// The genres associated with this song, sorted by relevance
+    /// The genres associated with this song, sorted by relevance.
     pub genres: Vec<String>,
 
-    /// Relationships from this song to the songs it remixes/compiles
+    /// Relationships from this song to the songs it remixes/compiles.
     pub relationships: HashMap<SongRelationship, Vec<SongId>>,
 }
 

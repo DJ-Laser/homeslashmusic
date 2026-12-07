@@ -71,7 +71,7 @@ mod sealed {
     }
 }
 
-/// Request to the hsm server
+/// Request to the hsm server.
 pub trait Request: sealed::SealedRequest {
     type Response: Debug;
 }
@@ -86,45 +86,45 @@ pub const MAX_REQUEST_BYTES: usize = 64 * 1024;
 pub const MAX_SEQUENTIAL_REQUEST_LEN: usize = 256;
 pub const MAX_PARALLEL_REQUEST_LEN: usize = 16;
 
-/// Serialized format for requests to the hsm server
+/// Serialized format for requests to the hsm server.
 #[cfg(any(feature = "client", feature = "server"))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 enum RequestMessage {
-    /// Run a single request
+    /// Run a single request.
     Single(QualifiedRequest),
-    /// Run multiple requests in sequence, abort on the first failure
+    /// Run multiple requests in sequence, abort on the first failure.
     Sequential(Vec<QualifiedRequest>),
-    /// Run multiple requests in parallel, wait for all to succeed or fail
+    /// Run multiple requests in parallel, wait for all to succeed or fail.
     Parallel(Vec<QualifiedRequest>),
 
     ConvertToEventStream,
 }
 
-/// Error from the hsm server
+/// Error from the hsm server.
 #[derive(Debug, Error, Clone, Serialize, Deserialize)]
 pub enum ProtocolError {
-    /// The client sent a malformed request
+    /// The client sent a malformed request.
     #[error("Invalid request format: {0}")]
     BadFormat(String),
 
-    /// The client sent a request that it is not permitted to send
+    /// The client sent a request that it is not permitted to send.
     #[error("Request not permitted: {0}")]
     RequestNotPermitted(String),
 
-    /// The client sent a request with invalid arguments
+    /// The client sent a request with invalid arguments.
     #[error("Invalid request arguments: {0}")]
     Arguments(String),
 
-    /// The client sent a request for an entity that was not found in the database
+    /// The client sent a request for an entity that was not found in the database.
     #[error("Entity not found: {0}")]
     NotFound(String),
 
-    /// An unexpected error occured on the server
+    /// An unexpected error occured on the server.
     #[error("Server Error: {0}")]
     Server(String),
 }
 
-/// Serialized format for responses from the hsm server
+/// Serialized format for responses from the hsm server.
 #[cfg(any(feature = "client", feature = "server"))]
 type ResponseMessage = Vec<Result<String, ProtocolError>>;
 
@@ -154,8 +154,8 @@ paste::paste! {
     pub(super) mod sealed {
         use super::*;
 
-        /// Prefer using `Request.into()` or generics when writing requests
-        /// This type is only needed to distinguish between requests when sending them to the server
+        /// Prefer using `Request.into()` or generics when writing requests.
+        /// This type is only needed to distinguish between requests when sending them to the server.
         #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
         pub enum QualifiedRequest {
             $(

@@ -3,7 +3,7 @@ use std::{collections::HashMap, num::NonZeroU32, sync::LazyLock, time::Duration}
 use governor::{Jitter, Quota, RateLimiter};
 use hsm_ipc::SongRelationship;
 use musicbrainz_rs::{
-    Fetch, FetchQuery,
+    Fetch as _, FetchQuery,
     entity::{
         artist::Artist,
         artist_credit::ArtistCredit as MusicBrainzArtistCredit,
@@ -51,7 +51,7 @@ where
     T: musicbrainz_rs::Fetch + musicbrainz_rs::APIPath,
 {
     static MB_LIMITER: LazyLock<GlobalLimiter> = LazyLock::new(|| {
-        let quota = Quota::per_second(NonZeroU32::new(1).unwrap());
+        let quota = Quota::per_second(NonZeroU32::new(1).expect("1 > 0"));
         RateLimiter::direct(quota)
     });
 

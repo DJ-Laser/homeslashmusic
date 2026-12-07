@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{ArtistCredit, MusicBrainzId, PlaylistSummary, TrackSummary, search_query};
 
-/// The databse identifier for a `Song`
+/// The databse identifier for a `Song`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SongId(pub u64);
 
@@ -50,11 +50,11 @@ pub struct SongDetails {
     pub artists: Option<ArtistCredit>,
     pub genres: Vec<String>,
 
-    /// Playable tracks with audio for this song across providers
+    /// Playable tracks with audio for this song across providers.
     pub tracks: Vec<TrackSummary>,
-    /// Outgoing relationships (e.g., remixes/samples/compiles)
+    /// Outgoing relationships (e.g., remixes/samples/compiles).
     pub relationships: HashMap<SongRelationship, Vec<SongSummary>>,
-    /// Incoming relationships (songs that remix/compile this song)
+    /// Incoming relationships (songs that remix/compile this song).
     pub related_to: HashMap<SongRelationship, Vec<SongSummary>>,
     pub in_playlists: Vec<PlaylistSummary>,
 }

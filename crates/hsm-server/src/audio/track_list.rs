@@ -7,7 +7,7 @@ use std::{
 };
 
 use hsm_ipc::{InsertPosition, QueuedTrack, QueuedTrackId, QueuedTrackMetadata};
-use rand::{Rng, seq::SliceRandom};
+use rand::{Rng, seq::SliceRandom as _};
 
 use crate::{
     audio::controlled_source::TrackGainFactors,
@@ -86,10 +86,10 @@ pub struct QueueTrackData {
     pub gain_factors: Arc<TrackGainFactors>,
 }
 
-/// `track_list` and `shuffle_order` must always have the same `len()`
+/// `track_list` and `shuffle_order` must always have the same `len()`.
 #[derive(Debug)]
 struct TrackListInner {
-    pub track_list: Vec<PlayerTrackData>,
+    track_list: Vec<PlayerTrackData>,
     shuffled_track_indicies: Vec<usize>,
     next_track_id: usize,
 }
@@ -103,34 +103,42 @@ impl TrackListInner {
         }
     }
 
+    fn assert_track_len_match(&self) {
+        debug_assert_eq!(
+            self.track_list.len(),
+            self.shuffled_track_indicies.len(),
+            "Track list and shuffle indicies must always be the same length"
+        );
+    }
+
     pub fn clear(&mut self) {
-        debug_assert_eq!(self.track_list.len(), self.shuffled_track_indicies.len());
+        self.assert_track_len_match();
 
         self.track_list.clear();
         self.shuffled_track_indicies.clear();
     }
 
     pub fn len(&self) -> usize {
-        debug_assert_eq!(self.track_list.len(), self.shuffled_track_indicies.len());
+        self.assert_track_len_match();
 
         self.track_list.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        debug_assert_eq!(self.track_list.len(), self.shuffled_track_indicies.len());
+        self.assert_track_len_match();
 
         self.track_list.is_empty()
     }
 
-    /// Inserts tracks into the `track_list`
-    /// Does not insert shuffle indicies, instead returns an iterator of shuffle indicies to insert
-    /// These indicies must be added into `shuffled_track_indicies` before calling any other method
+    /// Inserts tracks into the `track_list`.
+    /// Does not insert shuffle indicies, instead returns an iterator of shuffle indicies to insert.
+    /// These indicies must be added into `shuffled_track_indicies` before calling any other method.
     pub fn insert_tracks(
         &mut self,
         index: usize,
         tracks: Vec<ProcessedInsertTrackData>,
     ) -> impl Iterator<Item = usize> + use<> {
-        debug_assert_eq!(self.track_list.len(), self.shuffled_track_indicies.len());
+        self.assert_track_len_match();
 
         let num_tracks = tracks.len();
         let track_instances = tracks.into_iter().map(|track| {
@@ -153,12 +161,12 @@ impl TrackListInner {
         index..(index + num_tracks)
     }
 
-    /// Shuffles the `shuffled_track_indicies`
+    /// Shuffles the `shuffled_track_indicies`.
     ///
-    /// Returns the new index of `current_index`
-    /// Currently `current_index` will always be moved to index 0
+    /// Returns the new index of `current_index`.
+    /// Currently `current_index` will always be moved to index 0.
     fn shuffle_tracks(&mut self, current_index: usize, rng: &mut impl Rng) -> usize {
-        debug_assert_eq!(self.track_list.len(), self.shuffled_track_indicies.len());
+        self.assert_track_len_match();
 
         if self.track_list.is_empty() {
             return 0;
@@ -175,7 +183,7 @@ impl TrackListInner {
     }
 
     fn order_tracks(&mut self) {
-        debug_assert_eq!(self.track_list.len(), self.shuffled_track_indicies.len());
+        self.assert_track_len_match();
 
         self.shuffled_track_indicies.clear();
         self.shuffled_track_indicies
@@ -187,7 +195,7 @@ impl Index<usize> for TrackListInner {
     type Output = PlayerTrackData;
 
     fn index(&self, index: usize) -> &Self::Output {
-        debug_assert_eq!(self.track_list.len(), self.shuffled_track_indicies.len());
+        self.assert_track_len_match();
 
         &self.track_list[self.shuffled_track_indicies[index]]
     }
@@ -195,7 +203,7 @@ impl Index<usize> for TrackListInner {
 
 /// Manages the track list and index.
 ///
-/// To reduce the need for locking, relevant data is stored in atomics insteadd of locking the track list
+/// To reduce the need for locking, relevant data is stored in atomics insteadd of locking the track list.
 #[derive(Debug)]
 pub struct TrackList {
     inner: Mutex<TrackListInner>,
@@ -243,7 +251,7 @@ impl TrackList {
         Some((&inner[index]).into())
     }
 
-    /// Returns `None` if the track list length is zero
+    /// Returns `None` if the track list length is zero.
     pub fn get_tracks_to_queue(
         &self,
         index: usize,
@@ -272,19 +280,19 @@ impl TrackList {
         self.shuffle_enabled.load(Ordering::Acquire)
     }
 
-    /// Returns the previous `shuffle_enabled` value
+    /// Returns the previous `shuffle_enabled` value.
     pub fn set_shuffle(&self, shuffle: bool) -> bool {
         self.shuffle_enabled.swap(shuffle, Ordering::AcqRel)
     }
 
-    /// Returns the new position of `current_index` after the shuffle/order
+    /// Returns the new position of `current_index` after the shuffle/order.
     pub fn arrange_tracks(&self, shuffle: bool, current_index: usize) -> usize {
         let mut inner = self.inner.lock().unwrap();
 
         if shuffle {
             inner.shuffle_tracks(current_index, &mut rand::rng())
         } else {
-            // After `order_tracks` is run `shuffled_track_indicies` maps exactly to `track_list`
+            // After `order_tracks` is run `shuffled_track_indicies` maps exactly to `track_list`.
             let track_index = if inner.is_empty() {
                 0
             } else {
@@ -302,7 +310,7 @@ impl TrackList {
         self.len.store(0, Ordering::Release);
     }
 
-    /// Returns the new position of `current_index`, the id of the first added track, and whether the current track changed
+    /// Returns the new position of `current_index`, the id of the first added track, and whether the current track changed.
     pub fn insert_tracks(
         &self,
         current_index: usize,
@@ -310,6 +318,7 @@ impl TrackList {
         tracks: Vec<ProcessedInsertTrackData>,
         set_as_current: bool,
     ) -> Result<(usize, Option<QueuedTrackId>, bool), PlayerError> {
+        #[expect(clippy::unwrap_in_result, reason = "Mutex poison is fatal")]
         let mut inner = self.inner.lock().unwrap();
 
         let track_list_started_empty = inner.is_empty();

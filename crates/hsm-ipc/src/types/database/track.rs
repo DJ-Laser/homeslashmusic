@@ -7,7 +7,7 @@ use crate::{
     TrackGroupSummary, search_query,
 };
 
-/// The databse identifier for a `Track`
+/// The databse identifier for a `Track`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrackId(pub u64);
 

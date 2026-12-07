@@ -45,7 +45,7 @@ fn print_queue(client: &mut IpcClient) -> Result<(), crate::AppError> {
     let tracks = client.send(requests::GetQueuedTracks)?;
     let current_track_id = client.send(requests::GetCurrentQueuedTrackId)?;
 
-    for QueuedTrack { metadata, id, .. } in tracks {
+    for QueuedTrack { metadata, id } in tracks {
         if let Some(current_id) = current_track_id
             && current_id == id
         {

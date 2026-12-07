@@ -115,7 +115,7 @@ impl ArtistCredit {
         }
 
         match self {
-            ArtistCredit::Simple { text: _, ids } => IdsIter::Simple(ids.iter()),
+            ArtistCredit::Simple { ids, .. } => IdsIter::Simple(ids.iter()),
             ArtistCredit::Rich(items) => IdsIter::Rich(items.iter()),
         }
     }
@@ -124,7 +124,7 @@ impl ArtistCredit {
 impl Display for ArtistCredit {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            ArtistCredit::Simple { text, ids: _ } => write!(f, "{text}")?,
+            ArtistCredit::Simple { text, .. } => write!(f, "{text}")?,
             ArtistCredit::Rich(items) => {
                 for item in items {
                     write!(f, "{}{}", item.name, item.join_phrase)?;

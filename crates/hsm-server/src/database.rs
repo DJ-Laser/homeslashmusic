@@ -14,10 +14,7 @@ use std::{
 
 use hsm_ipc::JobId;
 use log::{error, info, warn};
-use smol::{
-    Executor, Task,
-    channel::{self},
-};
+use smol::{Executor, Task, channel};
 use thiserror::Error;
 
 use crate::{
@@ -81,10 +78,10 @@ impl DatabaseHandle {
         let state = &mut self.0.state.write().unwrap();
         let ret = f(state);
 
-        let _ = self.0.autosave_wake_tx.try_send(());
+        _ = self.0.autosave_wake_tx.try_send(());
 
         if state.store.has_incomplete_mbids() {
-            let _ = self.0.mbid_wake_tx.try_send(());
+            _ = self.0.mbid_wake_tx.try_send(());
         }
 
         ret

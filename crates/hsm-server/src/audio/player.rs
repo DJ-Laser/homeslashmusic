@@ -56,8 +56,7 @@ pub struct Player {
     source_tx: channel::Sender<SourceEvent>,
     source_rx: channel::Receiver<SourceEvent>,
 
-    #[expect(unused, reason = "Channel closes when dropped, waking output thread")]
-    guard_tx: channel::Sender<()>,
+    _guard_tx: channel::Sender<!>,
 }
 
 impl Player {
@@ -65,7 +64,7 @@ impl Player {
         config: PlayerConfig,
         event_tx: async_broadcast::Sender<Event>,
         mixer: &Mixer,
-        guard_tx: channel::Sender<()>,
+        guard_tx: channel::Sender<!>,
     ) -> Self {
         let (player, source) = Self::new(config, event_tx, guard_tx);
         mixer.add(source);
@@ -75,7 +74,7 @@ impl Player {
     pub fn new(
         config: PlayerConfig,
         event_tx: async_broadcast::Sender<Event>,
-        guard_tx: channel::Sender<()>,
+        guard_tx: channel::Sender<!>,
     ) -> (Self, PlayerAudioOutput) {
         let (source_tx, source_rx) = channel::unbounded();
 
@@ -91,7 +90,7 @@ impl Player {
             event_tx,
             source_tx,
             source_rx,
-            guard_tx,
+            _guard_tx: guard_tx,
         };
 
         let audio_source = PlayerAudioOutput::new(player.source_queue.clone());
@@ -172,7 +171,7 @@ impl Player {
     }
 
     /// If `wait_for_empty_queue` is true, this function will loop until the queue become open for replacement
-    /// If it is not ensured that the queue is empty beforehand it can cause an infinite loop and lockup
+    /// If it is not ensured that the queue is empty beforehand it can cause an infinite loop and lockup.
     async fn queue_track(&self, track: QueueTrackData, wait_for_empty_queue: bool) {
         let decoder = match TrackDecoder::new(track.location).await {
             Ok(source) => source,
@@ -202,11 +201,11 @@ impl Player {
         }
     }
 
-    /// Returns true if there was a current track to queue
+    /// Returns true if there was a current track to queue.
     ///
-    /// If `use_queued` is true this function will use the source waiting in queue instead of reloading the current track
-    /// Because this function queues the next track, `use_queued` should only be true if the `current_track_index` is exactly one more
-    /// than the last call to `queue_current_track`
+    /// If `use_queued` is true this function will use the source waiting in queue instead of reloading the current track.
+    /// Because this function queues the next track, `use_queued` should only be true if the `current_track_index` is exactly one more.
+    /// than the last call to `queue_current_track`.
     async fn queue_current_track(&self, use_queued: bool) -> bool {
         let Some((current_track, next_track)) = self
             .tracks
@@ -514,7 +513,7 @@ impl Player {
         self.emit_playback(PlaybackEvent::CurrentTrack(None));
     }
 
-    /// Inserts new tracks at a specified position in the track list
+    /// Inserts new tracks at a specified position in the track list.
     pub async fn insert_tracks(
         &self,
         position: InsertPosition,

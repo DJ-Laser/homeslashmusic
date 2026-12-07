@@ -17,8 +17,12 @@ slotmap::new_key_type! {
 }
 
 impl Display for ArtistId {
+    #[expect(
+        clippy::use_debug,
+        reason = "slotmap debug formats as \"{idx}v{gen}\", which is a good key representation"
+    )]
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{:?}", self.0)
+        write!(f, "{self:?}")
     }
 }
 
@@ -31,22 +35,22 @@ pub struct DerivedArtistData {
 }
 
 impl DerivedArtistData {
-    /// Tracks by this artist, unsorted
+    /// Tracks by this artist, unsorted.
     pub fn tracks(&self) -> &Vec<TrackId> {
         &self.tracks
     }
 
-    /// Track groups by this artist, unsorted
+    /// Track groups by this artist, unsorted.
     pub fn track_groups(&self) -> &Vec<TrackGroupId> {
         &self.track_groups
     }
 
-    /// Songs by this artist, unsorted
+    /// Songs by this artist, unsorted.
     pub fn songs(&self) -> &Vec<SongId> {
         &self.songs
     }
 
-    /// Albums by this artist, unsorted
+    /// Albums by this artist, unsorted.
     pub fn albums(&self) -> &Vec<AlbumId> {
         &self.albums
     }
@@ -61,19 +65,19 @@ impl DerivedArtistData {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ArtistData {
-    /// The `MusicBrainzId` for this album
+    /// The `MusicBrainzId` for this album.
     pub mbid: Option<MusicBrainzId>,
-    /// The locations of this artist
+    /// The locations of this artist.
     pub locations: Vec<ArtistLocation>,
-    /// Artist data derrived other database entries
+    /// Artist data derrived other database entries.
     #[serde(skip)]
     pub derived: DerivedArtistData,
 
-    /// Name of the artist
+    /// Name of the artist.
     pub name: String,
-    /// Sorting key for the artist
+    /// Sorting key for the artist.
     pub sort_name: Option<String>,
-    /// The genres associated with this artist, sorted by relevance
+    /// The genres associated with this artist, sorted by relevance.
     pub genres: Vec<String>,
 }
 

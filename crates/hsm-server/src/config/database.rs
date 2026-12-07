@@ -51,10 +51,10 @@ pub struct DatabaseConfig {
     pub database_file_path: PathBuf,
 
     #[kdl(value, default_fn = "default_autosave_debounce")]
-    autosave_debounce: kdl_config::Duration,
+    pub autosave_debounce: kdl_config::Duration,
 
     #[kdl(value, default_fn = "default_autosave_max_delay")]
-    autosave_max_delay: kdl_config::Duration,
+    pub autosave_max_delay: kdl_config::Duration,
 
     #[kdl(registry, name = "provider", select(arg(0), consume), default)]
     pub providers: HashMap<String, ProviderConfig>,

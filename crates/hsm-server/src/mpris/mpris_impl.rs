@@ -234,7 +234,10 @@ impl PlayerInterface for MprisImpl {
     }
 
     async fn set_volume(&self, volume: mpris_server::Volume) -> zbus::Result<()> {
-        #[expect(clippy::cast_possible_truncation)]
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "Volume should be 0..1, and is clamped to that range"
+        )]
         self.handle.player.set_volume(volume as f32);
         Ok(())
     }

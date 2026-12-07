@@ -84,11 +84,7 @@ pub enum TrackGroupLocation {
 impl Display for TrackGroupLocation {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            TrackGroupLocation::LocalTags {
-                provider: _,
-                title,
-                artist,
-            } => {
+            TrackGroupLocation::LocalTags { title, artist, .. } => {
                 write!(f, "Local {title} - {artist}")
             }
         }
@@ -158,16 +154,16 @@ impl From<PlaylistLocation> for hsm_ipc::EntitySource {
 
 #[derive(Debug, Default)]
 pub struct UpdateState {
-    /// The subset of providers that were updated
-    /// If a full update was done, this will be None
+    /// The subset of providers that were updated.
+    /// If a full update was done, this will be None.
     pub updated_providers: Option<Vec<ProviderId>>,
 
     pub seen_tracks: HashMap<TrackLocation, MarkedEntity>,
     pub seen_track_groups: HashMap<TrackGroupLocation, MarkedEntity>,
     pub seen_playlists: HashMap<PlaylistLocation, MarkedEntity>,
 
-    // Failed providers shouldn't have their unseen entities purged
-    // For example, if an online provider is used when there is no wifi
+    // Failed providers shouldn't have their unseen entities purged.
+    // For example, if an online provider is used when there is no wifi.
     pub failed_providers: HashSet<ProviderId>,
 }
 

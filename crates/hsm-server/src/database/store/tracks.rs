@@ -21,20 +21,24 @@ slotmap::new_key_type! {
 }
 
 impl Display for TrackId {
+    #[expect(
+        clippy::use_debug,
+        reason = "slotmap debug formats as \"{idx}v{gen}\", which is a good key representation"
+    )]
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{:?}", self.0)
+        write!(f, "{self:?}")
     }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReplayGain {
-    /// Single track gain in decibels
+    /// Single track gain in decibels.
     pub track_gain: Option<f32>,
-    /// Single track amplitude in linear 0..1
+    /// Single track amplitude in linear 0..1.
     pub track_peak: Option<f32>,
-    /// Full album gain in decibels
+    /// Full album gain in decibels.
     pub album_gain: Option<f32>,
-    /// Full album amplitude in linear 0..1
+    /// Full album amplitude in linear 0..1.
     pub album_peak: Option<f32>,
 }
 
@@ -56,7 +60,7 @@ impl ReplayGain {
         Some((gain, peak))
     }
 
-    /// Get the track `(gain, peak)`, falling back to album values
+    /// Get the track `(gain, peak)`, falling back to album values.
     pub fn get_track_values(&self) -> Option<(f32, Option<f32>)> {
         Self::get_values(
             self.track_gain,
@@ -66,7 +70,7 @@ impl ReplayGain {
         )
     }
 
-    /// Get the album `(gain, peak)` falling back to track values
+    /// Get the album `(gain, peak)` falling back to track values.
     pub fn get_album_values(&self) -> Option<(f32, Option<f32>)> {
         Self::get_values(
             self.album_gain,
@@ -83,7 +87,7 @@ pub struct DerivedTrackData {
 }
 
 impl DerivedTrackData {
-    /// Playlists this track is in
+    /// Playlists this track is in.
     pub fn in_playlists(&self) -> &Vec<PlaylistId> {
         &self.in_playlists
     }
@@ -95,24 +99,24 @@ impl DerivedTrackData {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TrackData {
-    /// The name of the this track's provider
+    /// The name of the this track's provider.
     pub provider: ProviderId,
-    /// The location of this track's audio data
+    /// The location of this track's audio data.
     pub location: TrackLocation,
-    /// Track data derrived other database entries
+    /// Track data derrived other database entries.
     #[serde(skip)]
     pub derived: DerivedTrackData,
 
-    /// The song this track is audio for
+    /// The song this track is audio for.
     pub song: Option<SongId>,
-    // The track group this track is in
+    /// The track group this track is in.
     pub track_group: Option<TrackGroupId>,
 
-    /// The name of this track
+    /// The name of this track.
     pub title: String,
-    /// The length of this track
+    /// The length of this track.
     pub length: Duration,
-    /// The track number of this track
+    /// The track number of this track.
     pub track_number: Option<u32>,
 
     pub artists: ArtistCredit,

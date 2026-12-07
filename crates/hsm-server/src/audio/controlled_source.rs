@@ -66,7 +66,7 @@ impl Controls {
             playback_state: AtomicU8::new(encode_playback_state(PlaybackState::Stopped)),
             loop_mode: AtomicU8::new(encode_loop_mode(LoopMode::None)),
             to_skip: AtomicUsize::new(0),
-            volume: AtomicU32::new(1.0f32.to_bits()),
+            volume: AtomicU32::new(1.0_f32.to_bits()),
             position_nanos: AtomicU64::new(0),
             seek_position: Mutex::new(None),
         }
@@ -182,7 +182,7 @@ pub enum SourceEvent {
 
 impl SourceEvent {
     /// If this event indicates that the soutrce has ended.
-    /// Used to manage the player's internal source count
+    /// Used to manage the player's internal source count.
     pub fn indicates_end(&self) -> bool {
         matches!(self, Self::Finished | Self::LoopError(_) | Self::Skipped)
     }
@@ -258,10 +258,10 @@ where
                 .map_err(|error| SeekError::SeekFailed(error.to_string()));
 
             if res.is_ok() {
-                let _ = self.source_tx.try_send(SourceEvent::Seek(seek_position));
+                _ = self.source_tx.try_send(SourceEvent::Seek(seek_position));
             }
 
-            let _ = tx.send(res);
+            _ = tx.send(res);
         }
 
         controls.set_position(position_tracked.get_pos());
@@ -281,7 +281,7 @@ where
         }
 
         if self.should_skip {
-            let _ = self.source_tx.try_send(SourceEvent::Skipped);
+            _ = self.source_tx.try_send(SourceEvent::Skipped);
             self.ended = true;
 
             return None;
@@ -293,20 +293,20 @@ where
 
         let sample = if matches!(self.cached_loop_mode, LoopMode::Track) {
             if let Err(error) = self.input.try_seek(Duration::ZERO) {
-                let _ = self.source_tx.try_send(SourceEvent::LoopError(error));
+                _ = self.source_tx.try_send(SourceEvent::LoopError(error));
                 self.ended = true;
 
                 return None;
             }
 
-            let _ = self.source_tx.try_send(SourceEvent::Looped);
+            _ = self.source_tx.try_send(SourceEvent::Looped);
             self.input.next()
         } else {
             None
         };
 
         if sample.is_none() {
-            let _ = self.source_tx.try_send(SourceEvent::Finished);
+            _ = self.source_tx.try_send(SourceEvent::Finished);
             self.ended = true;
         }
 

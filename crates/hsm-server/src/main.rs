@@ -9,7 +9,7 @@ mod signals;
 use std::{process::ExitCode, sync::Arc};
 
 use clap::Parser as _;
-use futures_concurrency::future::Race;
+use futures_concurrency::future::Race as _;
 use hsm_ipc::Event;
 use log::{error, info};
 use smol::Executor;
@@ -53,7 +53,7 @@ pub struct AppHandle {
     pub executor: Arc<Executor<'static>>,
     pub database: DatabaseHandle,
     pub player: Arc<Player>,
-    event_rx: async_broadcast::InactiveReceiver<Event>,
+    pub event_rx: async_broadcast::InactiveReceiver<Event>,
 }
 
 impl AppHandle {

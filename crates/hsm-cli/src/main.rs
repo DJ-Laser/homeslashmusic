@@ -5,7 +5,7 @@ mod tui;
 
 use std::io;
 
-use clap::Parser;
+use clap::Parser as _;
 use thiserror::Error;
 
 use cli::Cli;

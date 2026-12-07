@@ -66,7 +66,7 @@ impl Widget for &App {
     }
 }
 
-struct QueueView {}
+struct QueueView;
 
 impl Widget for QueueView {
     fn render(self, area: Rect, buf: &mut Buffer) {
@@ -90,7 +90,7 @@ impl Widget for QueueView {
     }
 }
 
-struct Header {}
+struct Header;
 
 impl Widget for Header {
     fn render(self, area: Rect, buf: &mut Buffer) {
@@ -106,10 +106,14 @@ impl Widget for Header {
             "Providers",
             "Search",
         ];
-        let layout = Layout::horizontal(
-            tabs.iter()
-                .map(|s| Constraint::Length(s.chars().count().try_into().unwrap())),
-        )
+        let layout = Layout::horizontal(tabs.iter().map(|s| {
+            Constraint::Length(
+                s.chars()
+                    .count()
+                    .try_into()
+                    .expect("tab name should not overflow u16"),
+            )
+        }))
         .spacing(1)
         .flex(Flex::SpaceEvenly)
         .split(block.inner(area));

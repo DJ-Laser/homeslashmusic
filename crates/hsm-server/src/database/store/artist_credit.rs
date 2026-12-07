@@ -71,14 +71,14 @@ impl ArtistCredit {
         }
 
         match self {
-            ArtistCredit::Simple { text: _, ids } => IdsIter::Simple(ids.iter()),
+            ArtistCredit::Simple { ids, .. } => IdsIter::Simple(ids.iter()),
             ArtistCredit::Rich(items) => IdsIter::Rich(items.iter()),
         }
     }
 
     pub fn text(&self) -> Option<String> {
         match self {
-            ArtistCredit::Simple { text, ids: _ } => text.clone(),
+            ArtistCredit::Simple { text, .. } => text.clone(),
             ArtistCredit::Rich(items) => {
                 let mut text = String::new();
                 for item in items {

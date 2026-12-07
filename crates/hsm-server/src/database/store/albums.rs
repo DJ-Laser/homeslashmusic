@@ -14,8 +14,12 @@ slotmap::new_key_type! {
 }
 
 impl Display for AlbumId {
+    #[expect(
+        clippy::use_debug,
+        reason = "slotmap debug formats as \"{idx}v{gen}\", which is a good key representation"
+    )]
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{:?}", self.0)
+        write!(f, "{self:?}")
     }
 }
 
@@ -26,12 +30,12 @@ pub struct DerivedAlbumData {
 }
 
 impl DerivedAlbumData {
-    /// Track groups for this album
+    /// Track groups for this album.
     pub fn track_groups(&self) -> &Vec<TrackGroupId> {
         &self.track_groups
     }
 
-    /// Playlists this album is in
+    /// Playlists this album is in.
     pub fn in_playlists(&self) -> &Vec<PlaylistId> {
         &self.in_playlists
     }
@@ -44,17 +48,17 @@ impl DerivedAlbumData {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AlbumData {
-    /// The `MusicBrainzId` for this album
+    /// The `MusicBrainzId` for this album.
     pub mbid: MusicBrainzId,
-    /// Album data derrived other database entries
+    /// Album data derrived other database entries.
     #[serde(skip)]
     pub derived: DerivedAlbumData,
 
-    /// Name of the album
+    /// Name of the album.
     pub title: String,
-    /// The date this album was released
+    /// The date this album was released.
     pub date: Option<String>,
-    /// The genres associated with this album, sorted by relevance
+    /// The genres associated with this album, sorted by relevance.
     pub genres: Vec<String>,
 
     pub artists: ArtistCredit,

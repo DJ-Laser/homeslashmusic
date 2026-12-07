@@ -5,7 +5,7 @@ use crate::{
     search_query,
 };
 
-/// The databse identifier for an `Artist`
+/// The databse identifier for an `Artist`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ArtistId(pub u64);
 
@@ -30,13 +30,13 @@ pub struct ArtistDetails {
     pub sort_name: Option<String>,
     pub genres: Vec<String>,
 
-    /// Tracks credited to this artist
+    /// Tracks credited to this artist.
     pub tracks: Vec<TrackSummary>,
-    /// Track groups credited to this artist
+    /// Track groups credited to this artist.
     pub track_groups: Vec<TrackGroupSummary>,
-    /// Songs credited to this artist
+    /// Songs credited to this artist.
     pub songs: Vec<SongSummary>,
-    /// Albums credited to this artist
+    /// Albums credited to this artist.
     pub albums: Vec<AlbumSummary>,
 }
 

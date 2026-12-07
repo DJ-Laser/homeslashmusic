@@ -1,5 +1,3 @@
-#![expect(dead_code)]
-
 use std::{
     collections::{HashMap, hash_map},
     fmt::Display,
@@ -20,17 +18,23 @@ use crate::{
     },
 };
 
-/// Allows parallel tasks to wait for an entity that was marked but not yet added to the database
+/// Allows parallel tasks to wait for an entity that was marked but not yet added to the database.
 #[derive(Debug, Clone)]
 pub struct MarkedEntity {
     provider: ProviderId,
-    done_rx: channel::Receiver<()>,
+    done_rx: channel::Receiver<!>,
 }
 
 #[derive(Debug)]
 pub struct ClaimGuard<T> {
-    pub location: T,
-    done_tx: channel::Sender<()>,
+    location: T,
+    _done_tx: channel::Sender<!>,
+}
+
+impl<T: Clone> ClaimGuard<T> {
+    pub fn location(&self) -> T {
+        self.location.clone()
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -70,7 +74,7 @@ impl UpdateContext {
         self.executor.spawn(fut)
     }
 
-    /// Synchronously read from the database
+    /// Synchronously read from the database.
     pub fn read_db<F, R>(&self, f: F) -> R
     where
         F: FnOnce(&DatabaseStore) -> R,
@@ -78,7 +82,7 @@ impl UpdateContext {
         self.handle.read_db(f)
     }
 
-    /// Synchronously read from the database
+    /// Synchronously read from the database.
     pub fn read_config<F, R>(&self, f: F) -> R
     where
         F: FnOnce(&DatabaseConfig) -> R,
@@ -86,7 +90,7 @@ impl UpdateContext {
         self.handle.read_config(|config| f(config))
     }
 
-    /// Synchronously write to the database
+    /// Synchronously write to the database.
     pub fn write_db<F, R>(&self, f: F) -> R
     where
         F: FnOnce(&mut DatabaseStore) -> R,
@@ -127,13 +131,16 @@ impl UpdateContext {
                         done_rx,
                     });
 
-                    return ControlFlow::Continue(ClaimGuard { location, done_tx });
+                    return ControlFlow::Continue(ClaimGuard {
+                        location,
+                        _done_tx: done_tx,
+                    });
                 }
             }
         };
 
         loop {
-            let _ = marked_entity.done_rx.recv().await;
+            let Err(channel::RecvError) = marked_entity.done_rx.recv().await;
 
             if let Some(ret) = lookup(&location) {
                 return ControlFlow::Break(ret);
@@ -168,7 +175,10 @@ impl UpdateContext {
                         },
                     );
 
-                    return ControlFlow::Continue(ClaimGuard { location, done_tx });
+                    return ControlFlow::Continue(ClaimGuard {
+                        location,
+                        _done_tx: done_tx,
+                    });
                 }
             }
         }
@@ -221,7 +231,7 @@ impl UpdateContext {
 
     /// Set the context's provider as failed.
     /// Failure should be temporary, and sources should log a failure reason.
-    /// Failed provider's entities aren't purged at the end of an update
+    /// Failed provider's entities aren't purged at the end of an update.
     pub fn set_failed(&self) {
         self.state
             .lock()

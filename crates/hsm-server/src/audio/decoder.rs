@@ -17,7 +17,7 @@ pub enum LoadTrackError {
     CreateTrackDecoderFailed(#[source] DecoderError),
 }
 
-/// A `Source` that decodes `Track`s using symphonia
+/// A `Source` that decodes `Track`s using symphonia.
 pub(crate) struct TrackDecoder {
     decoder: Decoder<File>,
 }

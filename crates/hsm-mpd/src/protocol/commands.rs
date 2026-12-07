@@ -41,7 +41,7 @@ where
     let mut reader = reader.take(MAX_INPUT_BUFFER_SIZE);
 
     let mut line = String::new();
-    reader.read_to_string(&mut line);
+    reader.read_to_string(&mut line).await?;
 
     let mut tokenizer = Tokenizer::new(&mut line);
     let command_name = tokenizer

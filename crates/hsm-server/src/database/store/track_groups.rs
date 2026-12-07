@@ -17,8 +17,12 @@ slotmap::new_key_type! {
 }
 
 impl Display for TrackGroupId {
+    #[expect(
+        clippy::use_debug,
+        reason = "slotmap debug formats as \"{idx}v{gen}\", which is a good key representation"
+    )]
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{:?}", self.0)
+        write!(f, "{self:?}")
     }
 }
 
@@ -29,12 +33,12 @@ pub struct DerivedTrackGroupData {
 }
 
 impl DerivedTrackGroupData {
-    /// Tracks in this track group
+    /// Tracks in this track group.
     pub fn tracks(&self) -> &Vec<TrackId> {
         &self.tracks
     }
 
-    /// Playlists this track group is in
+    /// Playlists this track group is in.
     pub fn in_playlists(&self) -> &Vec<PlaylistId> {
         &self.in_playlists
     }
@@ -47,20 +51,20 @@ impl DerivedTrackGroupData {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TrackGroupData {
-    /// The name of the this track group's provider
+    /// The name of the this track group's provider.
     pub provider: ProviderId,
-    /// The location of this track group
+    /// The location of this track group.
     pub location: TrackGroupLocation,
-    /// Track group data derrived other database entries
+    /// Track group data derrived other database entries.
     #[serde(skip)]
     pub derived: DerivedTrackGroupData,
 
-    /// The album this track group is for
+    /// The album this track group is for.
     pub album: Option<AlbumId>,
 
-    /// Name of the track group
+    /// Name of the track group.
     pub title: String,
-    /// The total number of tracks included in this track group
+    /// The total number of tracks included in this track group.
     pub track_count: Option<u32>,
 
     pub artists: ArtistCredit,

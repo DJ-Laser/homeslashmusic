@@ -3,8 +3,8 @@ use std::{
 };
 
 use lofty::{
-    file::{AudioFile, TaggedFileExt},
-    tag::{Accessor, ItemKey, Tag},
+    file::{AudioFile as _, TaggedFileExt as _},
+    tag::{Accessor as _, ItemKey, Tag},
 };
 use log::error;
 use smol::stream::StreamExt as _;
@@ -32,7 +32,7 @@ pub enum LoadFileError {
     MissingTags,
 }
 
-/// Load a `song` from a specified file path
+/// Load a `song` from a specified file path.
 async fn parse_file_tags(path: PathBuf) -> Result<(Duration, Option<Tag>), LoadFileError> {
     smol::unblock(move || {
         let mut tagged_file = lofty::read_from_path(path)?;
@@ -251,7 +251,7 @@ async fn get_track_group(ctx: &UpdateContext, tag: &Tag) -> Option<TrackGroupId>
     let track_group = ctx.write_db(|db| {
         db.update_or_insert_track_group(TrackGroupData {
             provider: ctx.provider().clone(),
-            location: guard.location,
+            location: guard.location(),
             derived: DerivedTrackGroupData::default(),
 
             album,
@@ -334,7 +334,7 @@ async fn load_file(ctx: UpdateContext, path: PathBuf) -> Result<TrackId, LoadFil
     let track = ctx.write_db(|db| {
         db.update_or_insert_track(TrackData {
             provider: ctx.provider().clone(),
-            location: guard.location,
+            location: guard.location(),
             derived: DerivedTrackData::default(),
 
             song,

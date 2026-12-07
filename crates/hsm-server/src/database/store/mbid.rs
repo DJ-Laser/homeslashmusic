@@ -28,8 +28,8 @@ pub struct MbidQueryState {
 }
 
 impl MbidQueryState {
-    /// Add a `MusicBrainzId` to the incomplete set
-    /// Does nothing if a query is already pending
+    /// Add a `MusicBrainzId` to the incomplete set.
+    /// Does nothing if a query is already pending.
     pub fn insert_incomplete(&mut self, mbid: MusicBrainzId, query_type: MbidQueryType) {
         if !self.pending.contains_key(&mbid) {
             self.incomplete.insert(mbid, query_type);
@@ -37,7 +37,7 @@ impl MbidQueryState {
         }
     }
 
-    /// Get an incomplete mbid and mark it as pending
+    /// Get an incomplete mbid and mark it as pending.
     fn claim_next_incomplete(&mut self) -> Option<(MusicBrainzId, MbidQueryType)> {
         self.incomplete
             .iter()
@@ -46,23 +46,23 @@ impl MbidQueryState {
             .next()
     }
 
-    /// Return a pending mbid to the incomplete set
-    /// Use this instead of fail if the operation was aborted, but did not fail
+    /// Return a pending mbid to the incomplete set.
+    /// Use this instead of fail if the operation was aborted, but did not fail.
     fn unclaim(&mut self, mbid: MusicBrainzId) {
         if let Some(query_type) = self.pending.remove(&mbid) {
             self.incomplete.insert(mbid, query_type);
         }
     }
 
-    /// Mark the query for the specified mbid as completed and remove it from the incomplete/pending/fail sets
+    /// Mark the query for the specified mbid as completed and remove it from the incomplete/pending/fail sets.
     fn complete(&mut self, mbid: MusicBrainzId) {
         self.incomplete.remove(&mbid);
         self.pending.remove(&mbid);
         self.failed.remove(&mbid);
     }
 
-    /// Mark the query for the specified mbid as failed and remove it from the pending set
-    /// If the mbid was not in the pending set, does nothing
+    /// Mark the query for the specified mbid as failed and remove it from the pending set.
+    /// If the mbid was not in the pending set, does nothing.
     fn fail(&mut self, mbid: MusicBrainzId) {
         if let Some(query_type) = self.pending.remove(&mbid) {
             self.failed.insert(mbid, query_type);

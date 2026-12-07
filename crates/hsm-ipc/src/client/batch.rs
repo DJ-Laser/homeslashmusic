@@ -7,14 +7,14 @@ use crate::{
     sealed::{EncodedRequest, EncodedResponse, SealedRequest},
 };
 
-/// Typed identifier for a request type and positioning in a `BatchRequest` and `BatchResponse`
+/// Typed identifier for a request type and positioning in a `BatchRequest` and `BatchResponse`.
 #[derive(Debug)]
 pub struct BatchToken<R: Request> {
     index: usize,
     _marker: PhantomData<fn() -> R>,
 }
 
-/// Helper to build batched requests with proper response types
+/// Helper to build batched requests with proper response types.
 #[derive(Debug, Default, Clone)]
 pub struct BatchRequestBuilder {
     requests: Vec<QualifiedRequest>,
@@ -173,7 +173,7 @@ pub struct BatchResponse {
 }
 
 impl BatchResponse {
-    /// Iterates over the untaken responses and returns the first error
+    /// Iterates over the untaken responses and returns the first error.
     pub fn remaining_ok(self) -> Result<(), ClientError> {
         if let Some(error) = self.responses.into_iter().flatten().find_map(Result::err) {
             return Err(error.into());

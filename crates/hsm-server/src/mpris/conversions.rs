@@ -1,6 +1,6 @@
 use std::{
     ffi::OsStr,
-    os::unix::ffi::OsStrExt,
+    os::unix::ffi::OsStrExt as _,
     path::{Component, Path, PathBuf},
     time::Duration,
 };
@@ -51,7 +51,7 @@ pub fn into_dbus_track_id(track_id: QueuedTrackId) -> mpris_server::TrackId {
 
 /// Returns Err is the `track_id` is invalid
 /// returns Ok(None) if the track id was `mpris_server::TrackId::NO_TRACK`
-/// returns Ok(Some(...)) if the track id was a valid format, though it may not actually exist
+/// returns Ok(Some(...)) if the track id was a valid format, though it may not actually exist.
 pub fn from_dbus_track_id(track_id: &mpris_server::TrackId) -> fdo::Result<Option<QueuedTrackId>> {
     if *track_id == mpris_server::TrackId::NO_TRACK {
         return Ok(None);
@@ -66,7 +66,7 @@ pub fn from_dbus_track_id(track_id: &mpris_server::TrackId) -> fdo::Result<Optio
     }
 }
 
-/// Same as `from_dbus_track_id` except `mpris_server::TrackId::NO_TRACK` returns an invalid error instead of Ok(None)
+/// Same as `from_dbus_track_id` except `mpris_server::TrackId::NO_TRACK` returns an invalid error instead of Ok(None).
 pub fn from_real_dbus_track_id(track_id: &mpris_server::TrackId) -> fdo::Result<QueuedTrackId> {
     if let Some(track_id) = from_dbus_track_id(track_id)? {
         Ok(track_id)

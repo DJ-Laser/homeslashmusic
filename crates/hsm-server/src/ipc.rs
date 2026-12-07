@@ -4,7 +4,7 @@ use std::{
     time::Duration,
 };
 
-use futures_concurrency::concurrent_stream::{ConcurrentStream, IntoConcurrentStream};
+use futures_concurrency::concurrent_stream::{ConcurrentStream as _, IntoConcurrentStream as _};
 use hsm_ipc::{
     AlbumDetails, AlbumSummary, ArtistDetails, ArtistSummary, JobId, LoopMode, PlaybackState,
     PlaylistDetails, PlaylistSummary, ProviderId, QueuedTrack, QueuedTrackId, SearchResult,
@@ -15,7 +15,7 @@ use log::{error, info, warn};
 use smol::{
     io::{self, BufReader},
     net::unix::UnixListener,
-    stream::StreamExt,
+    stream::StreamExt as _,
 };
 use thiserror::Error;
 
@@ -43,7 +43,9 @@ async fn is_socket_in_use(socket_path: PathBuf) -> Result<bool, IpcServerError> 
 }
 
 fn cleanup_socket(socket_path: &Path) {
-    let _ = std::fs::remove_file(socket_path);
+    if let Err(error) = std::fs::remove_file(socket_path) {
+        error!("Failed to remove ipc socket file: {error}");
+    }
 }
 
 pub async fn run_ipc_server(handle: AppHandle) -> Result<(), IpcServerError> {

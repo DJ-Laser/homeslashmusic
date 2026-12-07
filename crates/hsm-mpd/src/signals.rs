@@ -2,7 +2,7 @@ use std::io;
 
 use async_signal::{Signal, Signals};
 use log::info;
-use smol::stream::StreamExt;
+use smol::stream::StreamExt as _;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
