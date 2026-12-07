@@ -1,7 +1,12 @@
 [package]
 name = "hsm-server"
+description = "Background audio playback server and music database."
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords = ["audio", "server", "playback", "cli", "daemon"]
+categories = ["multimedia::audio", "command-line-utilities"]
 
 [dependencies]
 hsm-ipc.workspace = true

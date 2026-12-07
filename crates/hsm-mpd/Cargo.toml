@@ -1,7 +1,12 @@
 [package]
 name = "hsm-mpd"
+description = "Independent translation layer that allows standard MPD clients to control the homeslashmusic audio server."
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords = ["mpd", "protocol", "translator", "audio", "server"]
+categories = ["api-bindings", "multimedia::audio"]
 
 [dependencies]
 hsm-ipc.workspace = true

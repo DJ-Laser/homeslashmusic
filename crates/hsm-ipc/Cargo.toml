@@ -1,7 +1,12 @@
 [package]
 name = "hsm-ipc"
+description = "Types and helpers for communicating with the homeslashmusic server."
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords = ["ipc", "async", "communication"]
+categories = ["api-bindings", "asynchronous"]
 
 [features]
 default = ["async-client", "server"]

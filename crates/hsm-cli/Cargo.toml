@@ -1,7 +1,12 @@
 [package]
 name = "hsm-cli"
+description = "Terminal-based client for the homeslashmusic audio server."
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords = ["audio", "client", "player", "tui", "terminal"]
+categories = ["command-line-utilities", "multimedia::audio"]
 
 [[bin]]
 name = "hsm"

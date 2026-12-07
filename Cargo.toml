@@ -10,6 +10,8 @@ members = [
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
+repository = "https://github.com/DJ-Laser/homeslashmusic"
 
 [workspace.dependencies]
 hsm-ipc = { path = "./crates/hsm-ipc" }
@@ -33,7 +35,7 @@ clap = { version = "4.5.41", features = ["derive"] }
 rustix = { version = "1.0.8", features = ["process"] }
 
 smol = "2.0.2"
-async-watch = "0.3.1"
+async-watch = { git = "https://github.com/DJ-Laser/async-watch", branch = "master" }
 async-signal = "0.2.14"
 async-oneshot = "0.5.9"
 async-broadcast = "0.7.2"
@@ -63,3 +65,9 @@ missing_errors_doc = "allow"
 must_use_candidate = "allow"
 unused_async = "allow"
 unused_async_trait_impl = "allow"
+
+negative_feature_names = "deny"
+redundant_feature_names = "deny"
+wildcard_dependencies = "deny"
+cargo_common_metadata = "allow"
+multiple_crate_versions = "allow"
