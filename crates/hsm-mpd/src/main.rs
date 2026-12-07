@@ -2,7 +2,7 @@ mod cli;
 mod protocol;
 mod session;
 mod signals;
-mod socket;
+mod transport;
 
 use std::{process::ExitCode, sync::Arc};
 
@@ -16,7 +16,7 @@ use crate::{
     cli::Cli,
     session::{SessionError, SessionManager},
     signals::{SignalHandler, SignalHandlerError},
-    socket::SocketError,
+    transport::ListenError,
 };
 
 #[derive(Debug, Error)]
@@ -25,7 +25,7 @@ enum Error {
     SignalHandler(#[from] SignalHandlerError),
 
     #[error(transparent)]
-    Socket(#[from] SocketError),
+    Listener(#[from] ListenError),
 
     #[error(transparent)]
     Session(#[from] SessionError),
@@ -34,19 +34,21 @@ enum Error {
 async fn run(executor: &Arc<Executor<'static>>) -> Result<(), Error> {
     let mut signal_handler = SignalHandler::init()?;
 
-    let session_manager = Arc::new(SessionManager::new(session::builders::UnixSocket(
+    let session_manager = Arc::new(SessionManager::new(transport::UnixSocket(
         hsm_ipc::socket::socket_path().to_owned(),
     )));
 
     let event_listener = session_manager.events_listener().await?;
 
     (
+        async { event_listener.read_events().await? },
         async {
-            event_listener.read_events().await?;
-        },
-        async {
-            socket::serve(executor, &session_manager).await?;
-            Ok(())
+            transport::serve(
+                transport::UnixSocket(transport::mpd_socket_path().to_owned()),
+                executor,
+                &session_manager,
+            )
+            .await?
         },
         async {
             signal_handler.wait_for_quit().await;
