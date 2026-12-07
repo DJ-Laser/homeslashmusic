@@ -6,7 +6,12 @@ use std::{
 };
 
 use log::{error, info, warn};
-use smol::{Executor, io::BufReader, net::unix::UnixListener, stream::StreamExt as _};
+use smol::{
+    Executor,
+    io::BufReader,
+    net::unix::{UnixListener, UnixStream},
+    stream::StreamExt as _,
+};
 use thiserror::Error;
 
 use crate::{
@@ -16,7 +21,7 @@ use crate::{
 
 #[derive(Debug, Error)]
 pub enum SocketError {
-    #[error("The mpd socket file was already present at {0} Is another mpd instance running?")]
+    #[error("The mpd socket file was already in use at {0} Is another mpd instance running?")]
     SocketInUse(PathBuf),
 
     #[error("Failed to create mpd socket: {0}")]
@@ -42,10 +47,17 @@ fn mpd_socket_path() -> &'static Path {
     &SOCKET_PATH
 }
 
-async fn is_socket_in_use(socket_path: PathBuf) -> Result<bool, SocketError> {
-    let socket_in_use = smol::unblock(|| std::fs::exists(socket_path))
-        .await
-        .map_err(SocketError::CreateFailed)?;
+async fn is_socket_in_use(socket_path: &Path) -> Result<bool, SocketError> {
+    let socket_in_use = match UnixStream::connect(&socket_path).await {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) if error.kind() == io::ErrorKind::ConnectionRefused => {
+            smol::fs::remove_file(&socket_path).await.map(|()| false)
+        }
+        Err(error) => Err(error),
+        Ok(_) => Ok(true),
+    }
+    .map_err(SocketError::CreateFailed)?;
+
     Ok(socket_in_use)
 }
 
@@ -59,7 +71,7 @@ pub async fn serve(
 ) -> Result<(), SocketError> {
     let socket_path = mpd_socket_path();
 
-    if is_socket_in_use(socket_path.to_owned()).await? {
+    if is_socket_in_use(&socket_path).await? {
         return Err(SocketError::SocketInUse(socket_path.to_owned()));
     }
 

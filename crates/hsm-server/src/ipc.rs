@@ -14,7 +14,7 @@ use hsm_ipc::{
 use log::{error, info, warn};
 use smol::{
     io::{self, BufReader},
-    net::unix::UnixListener,
+    net::unix::{UnixListener, UnixStream},
     stream::StreamExt as _,
 };
 use thiserror::Error;
@@ -24,7 +24,7 @@ use crate::{AppHandle, audio::PlayerError, database::MissingDatabaseId};
 #[derive(Debug, Error)]
 pub enum IpcServerError {
     #[error(
-        "The homeslashmusic socket file was already present at {0} Is another `hsm-server` instance running?"
+        "The homeslashmusic socket file was already in use at {0} Is another `hsm-server` instance running?"
     )]
     SocketInUse(PathBuf),
 
@@ -35,10 +35,17 @@ pub enum IpcServerError {
     ListenerClosed,
 }
 
-async fn is_socket_in_use(socket_path: PathBuf) -> Result<bool, IpcServerError> {
-    let socket_in_use = smol::unblock(|| std::fs::exists(socket_path))
-        .await
-        .map_err(IpcServerError::CreateFailed)?;
+async fn is_socket_in_use(socket_path: &Path) -> Result<bool, IpcServerError> {
+    let socket_in_use = match UnixStream::connect(&socket_path).await {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) if error.kind() == io::ErrorKind::ConnectionRefused => {
+            smol::fs::remove_file(&socket_path).await.map(|()| false)
+        }
+        Err(error) => Err(error),
+        Ok(_) => Ok(true),
+    }
+    .map_err(IpcServerError::CreateFailed)?;
+
     Ok(socket_in_use)
 }
 
@@ -50,7 +57,7 @@ fn cleanup_socket(socket_path: &Path) {
 
 pub async fn run_ipc_server(handle: AppHandle) -> Result<(), IpcServerError> {
     let socket_path = PathBuf::from(hsm_ipc::socket::socket_path());
-    if is_socket_in_use(socket_path.clone()).await? {
+    if is_socket_in_use(&socket_path).await? {
         return Err(IpcServerError::SocketInUse(socket_path));
     }
 
