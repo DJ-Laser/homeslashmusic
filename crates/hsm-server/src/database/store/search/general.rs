@@ -163,7 +163,7 @@ impl DatabaseStore {
         );
     }
 
-    pub fn search_general(&self, query: &GeneralSearchQuery) -> Vec<SearchResult> {
+    pub fn search_general(&self, query: &GeneralSearchQuery) -> hsm_ipc::SearchPage<SearchResult> {
         let mut engine = SearchEngine::new(query);
 
         let mut scored: Vec<(SearchResult, u32)> = Vec::new();

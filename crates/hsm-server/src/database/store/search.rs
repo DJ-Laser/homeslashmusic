@@ -15,7 +15,7 @@ pub const SEARCH_DEFAULT_LIMIT: usize = 100;
 pub const SEARCH_MAX_LIMIT: usize = 1000;
 
 impl DatabaseStore {
-    pub fn search_tracks(&self, query: &TrackSearchQuery) -> Vec<TrackSummary> {
+    pub fn search_tracks(&self, query: &TrackSearchQuery) -> hsm_ipc::SearchPage<TrackSummary> {
         SearchEngine::search(
             query,
             &self.tracks,
@@ -25,7 +25,10 @@ impl DatabaseStore {
         )
     }
 
-    pub fn search_track_groups(&self, query: &TrackGroupSearchQuery) -> Vec<TrackGroupSummary> {
+    pub fn search_track_groups(
+        &self,
+        query: &TrackGroupSearchQuery,
+    ) -> hsm_ipc::SearchPage<TrackGroupSummary> {
         SearchEngine::search(
             query,
             &self.track_groups,
@@ -35,7 +38,7 @@ impl DatabaseStore {
         )
     }
 
-    pub fn search_songs(&self, query: &SongSearchQuery) -> Vec<SongSummary> {
+    pub fn search_songs(&self, query: &SongSearchQuery) -> hsm_ipc::SearchPage<SongSummary> {
         SearchEngine::search(
             query,
             &self.songs,
@@ -45,7 +48,7 @@ impl DatabaseStore {
         )
     }
 
-    pub fn search_albums(&self, query: &AlbumSearchQuery) -> Vec<AlbumSummary> {
+    pub fn search_albums(&self, query: &AlbumSearchQuery) -> hsm_ipc::SearchPage<AlbumSummary> {
         SearchEngine::search(
             query,
             &self.albums,
@@ -55,7 +58,7 @@ impl DatabaseStore {
         )
     }
 
-    pub fn search_artists(&self, query: &ArtistSearchQuery) -> Vec<ArtistSummary> {
+    pub fn search_artists(&self, query: &ArtistSearchQuery) -> hsm_ipc::SearchPage<ArtistSummary> {
         SearchEngine::search(
             query,
             &self.artists,
@@ -65,7 +68,10 @@ impl DatabaseStore {
         )
     }
 
-    pub fn search_playlists(&self, query: &PlaylistSearchQuery) -> Vec<PlaylistSummary> {
+    pub fn search_playlists(
+        &self,
+        query: &PlaylistSearchQuery,
+    ) -> hsm_ipc::SearchPage<PlaylistSummary> {
         SearchEngine::search(
             query,
             &self.playlists,

@@ -230,43 +230,52 @@ impl DatabaseHandle {
         self.read_db(|db| db.get_playlist_details(id.into()))
     }
 
-    pub fn search_tracks(&self, query: &hsm_ipc::TrackSearchQuery) -> Vec<hsm_ipc::TrackSummary> {
+    pub fn search_tracks(
+        &self,
+        query: &hsm_ipc::TrackSearchQuery,
+    ) -> hsm_ipc::SearchPage<hsm_ipc::TrackSummary> {
         self.read_db(|db| db.search_tracks(query))
     }
 
     pub fn search_track_groups(
         &self,
         query: &hsm_ipc::TrackGroupSearchQuery,
-    ) -> Vec<hsm_ipc::TrackGroupSummary> {
+    ) -> hsm_ipc::SearchPage<hsm_ipc::TrackGroupSummary> {
         self.read_db(|db| db.search_track_groups(query))
     }
 
-    pub fn search_songs(&self, query: &hsm_ipc::SongSearchQuery) -> Vec<hsm_ipc::SongSummary> {
+    pub fn search_songs(
+        &self,
+        query: &hsm_ipc::SongSearchQuery,
+    ) -> hsm_ipc::SearchPage<hsm_ipc::SongSummary> {
         self.read_db(|db| db.search_songs(query))
     }
 
-    pub fn search_albums(&self, query: &hsm_ipc::AlbumSearchQuery) -> Vec<hsm_ipc::AlbumSummary> {
+    pub fn search_albums(
+        &self,
+        query: &hsm_ipc::AlbumSearchQuery,
+    ) -> hsm_ipc::SearchPage<hsm_ipc::AlbumSummary> {
         self.read_db(|db| db.search_albums(query))
     }
 
     pub fn search_artists(
         &self,
         query: &hsm_ipc::ArtistSearchQuery,
-    ) -> Vec<hsm_ipc::ArtistSummary> {
+    ) -> hsm_ipc::SearchPage<hsm_ipc::ArtistSummary> {
         self.read_db(|db| db.search_artists(query))
     }
 
     pub fn search_playlists(
         &self,
         query: &hsm_ipc::PlaylistSearchQuery,
-    ) -> Vec<hsm_ipc::PlaylistSummary> {
+    ) -> hsm_ipc::SearchPage<hsm_ipc::PlaylistSummary> {
         self.read_db(|db| db.search_playlists(query))
     }
 
     pub fn search_general(
         &self,
         query: &hsm_ipc::GeneralSearchQuery,
-    ) -> Vec<hsm_ipc::SearchResult> {
+    ) -> hsm_ipc::SearchPage<hsm_ipc::SearchResult> {
         self.read_db(|db| db.search_general(query))
     }
 }

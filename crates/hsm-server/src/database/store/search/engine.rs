@@ -184,7 +184,15 @@ impl<'a, Q: SearchQuery> SearchEngine<'a, Q> {
         &self,
         mut scored: Vec<(Q::Output, u32)>,
         sort_fn: impl Fn(&Q::Output, &Q::Output) -> Ordering,
-    ) -> Vec<Q::Output> {
+    ) -> hsm_ipc::SearchPage<Q::Output> {
+        let total_count = scored.len();
+        if matches!(self.query.limit(), Some(0)) || self.query.offset() >= total_count {
+            return hsm_ipc::SearchPage {
+                total_count,
+                items: Vec::new(),
+            };
+        }
+
         scored.sort_by(|(a, score_a), (b, score_b)| {
             let score_order = if self.compiled_patterns.is_empty() {
                 Ordering::Equal
@@ -201,6 +209,8 @@ impl<'a, Q: SearchQuery> SearchEngine<'a, Q> {
             })
         });
 
+        scored.drain(..self.query.offset().min(total_count));
+
         scored.truncate(
             self.query
                 .limit()
@@ -208,7 +218,10 @@ impl<'a, Q: SearchQuery> SearchEngine<'a, Q> {
                 .min(SEARCH_MAX_LIMIT),
         );
 
-        scored.into_iter().map(|(summary, _)| summary).collect()
+        hsm_ipc::SearchPage {
+            total_count,
+            items: scored.into_iter().map(|(summary, _)| summary).collect(),
+        }
     }
 
     pub fn search<Item: Copy>(
@@ -217,7 +230,7 @@ impl<'a, Q: SearchQuery> SearchEngine<'a, Q> {
         score_fn: impl FnMut(Item, Q::FilterKey, SearchPattern) -> Option<u32>,
         summary_fn: impl Fn(Item) -> Q::Output,
         sort_fn: impl Fn(Q::SortKey, &Q::Output, &Q::Output) -> Ordering,
-    ) -> Vec<Q::Output> {
+    ) -> hsm_ipc::SearchPage<Q::Output> {
         let mut engine = Self::new(query);
 
         let mut scored = Vec::new();

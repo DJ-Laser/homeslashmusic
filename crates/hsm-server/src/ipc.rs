@@ -7,9 +7,9 @@ use std::{
 use futures_concurrency::concurrent_stream::{ConcurrentStream as _, IntoConcurrentStream as _};
 use hsm_ipc::{
     AlbumDetails, AlbumSummary, ArtistDetails, ArtistSummary, JobId, LoopMode, PlaybackState,
-    PlaylistDetails, PlaylistSummary, ProviderId, QueuedTrack, QueuedTrackId, SearchResult,
-    SeekPosition, SongDetails, SongSummary, TrackDetails, TrackGroupDetails, TrackGroupSummary,
-    TrackSummary, requests, server::RequestHandler,
+    PlaylistDetails, PlaylistSummary, ProviderId, QueuedTrack, QueuedTrackId, SearchPage,
+    SearchResult, SeekPosition, SongDetails, SongSummary, TrackDetails, TrackGroupDetails,
+    TrackGroupSummary, TrackSummary, requests, server::RequestHandler,
 };
 use log::{error, info, warn};
 use smol::{
@@ -379,49 +379,49 @@ impl RequestHandler for AppHandle {
     async fn handle_search(
         &self,
         requests::Search(query): requests::Search,
-    ) -> Result<Vec<SearchResult>, hsm_ipc::ProtocolError> {
+    ) -> Result<SearchPage<SearchResult>, hsm_ipc::ProtocolError> {
         Ok(self.database.search_general(&query))
     }
 
     async fn handle_search_tracks(
         &self,
         requests::SearchTracks(query): requests::SearchTracks,
-    ) -> Result<Vec<TrackSummary>, hsm_ipc::ProtocolError> {
+    ) -> Result<SearchPage<TrackSummary>, hsm_ipc::ProtocolError> {
         Ok(self.database.search_tracks(&query))
     }
 
     async fn handle_search_track_groups(
         &self,
         requests::SearchTrackGroups(query): requests::SearchTrackGroups,
-    ) -> Result<Vec<TrackGroupSummary>, hsm_ipc::ProtocolError> {
+    ) -> Result<SearchPage<TrackGroupSummary>, hsm_ipc::ProtocolError> {
         Ok(self.database.search_track_groups(&query))
     }
 
     async fn handle_search_songs(
         &self,
         requests::SearchSongs(query): requests::SearchSongs,
-    ) -> Result<Vec<SongSummary>, hsm_ipc::ProtocolError> {
+    ) -> Result<SearchPage<SongSummary>, hsm_ipc::ProtocolError> {
         Ok(self.database.search_songs(&query))
     }
 
     async fn handle_search_albums(
         &self,
         requests::SearchAlbums(query): requests::SearchAlbums,
-    ) -> Result<Vec<AlbumSummary>, hsm_ipc::ProtocolError> {
+    ) -> Result<SearchPage<AlbumSummary>, hsm_ipc::ProtocolError> {
         Ok(self.database.search_albums(&query))
     }
 
     async fn handle_search_artists(
         &self,
         requests::SearchArtists(query): requests::SearchArtists,
-    ) -> Result<Vec<ArtistSummary>, hsm_ipc::ProtocolError> {
+    ) -> Result<SearchPage<ArtistSummary>, hsm_ipc::ProtocolError> {
         Ok(self.database.search_artists(&query))
     }
 
     async fn handle_search_playlists(
         &self,
         requests::SearchPlaylists(query): requests::SearchPlaylists,
-    ) -> Result<Vec<PlaylistSummary>, hsm_ipc::ProtocolError> {
+    ) -> Result<SearchPage<PlaylistSummary>, hsm_ipc::ProtocolError> {
         Ok(self.database.search_playlists(&query))
     }
 

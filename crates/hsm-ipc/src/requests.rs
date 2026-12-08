@@ -4,8 +4,8 @@ use crate::{
     AlbumDetails, AlbumId, AlbumSearchQuery, AlbumSummary, ArtistDetails, ArtistId,
     ArtistSearchQuery, ArtistSummary, GeneralSearchQuery, InsertItem, InsertPosition, JobId,
     LoopMode, PlaybackState, PlaylistDetails, PlaylistId, PlaylistSearchQuery, PlaylistSummary,
-    ProviderId, QueuedTrack, QueuedTrackId, SearchResult, SeekOffset, SongDetails, SongId,
-    SongSearchQuery, SongSummary, TrackDetails, TrackGroupDetails, TrackGroupId,
+    ProviderId, QueuedTrack, QueuedTrackId, SearchPage, SearchResult, SeekOffset, SongDetails,
+    SongId, SongSearchQuery, SongSummary, TrackDetails, TrackGroupDetails, TrackGroupId,
     TrackGroupSearchQuery, TrackGroupSummary, TrackId, TrackSearchQuery, TrackSummary, Version,
     define_requests,
 };
@@ -86,13 +86,13 @@ define_requests! {
 
     GetProviders() -> Vec<ProviderId>;
 
-    Search(GeneralSearchQuery) -> Vec<SearchResult>;
-    SearchTracks(TrackSearchQuery) -> Vec<TrackSummary>;
-    SearchTrackGroups(TrackGroupSearchQuery) -> Vec<TrackGroupSummary>;
-    SearchSongs(SongSearchQuery) -> Vec<SongSummary>;
-    SearchAlbums(AlbumSearchQuery) -> Vec<AlbumSummary>;
-    SearchArtists(ArtistSearchQuery) -> Vec<ArtistSummary>;
-    SearchPlaylists(PlaylistSearchQuery) -> Vec<PlaylistSummary>;
+    Search(GeneralSearchQuery) -> SearchPage<SearchResult>;
+    SearchTracks(TrackSearchQuery) -> SearchPage<TrackSummary>;
+    SearchTrackGroups(TrackGroupSearchQuery) -> SearchPage<TrackGroupSummary>;
+    SearchSongs(SongSearchQuery) -> SearchPage<SongSummary>;
+    SearchAlbums(AlbumSearchQuery) -> SearchPage<AlbumSummary>;
+    SearchArtists(ArtistSearchQuery) -> SearchPage<ArtistSummary>;
+    SearchPlaylists(PlaylistSearchQuery) -> SearchPage<PlaylistSummary>;
 
     GetTrack(TrackId) -> TrackDetails;
     GetTrackGroup(TrackGroupId) -> TrackGroupDetails;
