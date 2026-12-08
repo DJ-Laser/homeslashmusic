@@ -8,6 +8,12 @@ use crate::{ArtistCredit, MusicBrainzId, PlaylistSummary, TrackSummary, search_q
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SongId(pub u64);
 
+impl Display for SongId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash)]
 pub enum SongRelationship {
     Remix,

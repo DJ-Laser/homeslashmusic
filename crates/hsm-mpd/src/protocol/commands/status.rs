@@ -1,5 +1,12 @@
+use std::io::Write as _;
+
+use hsm_ipc::{PlaybackState, client::BatchRequestBuilder, requests};
+
 use crate::{
-    protocol::commands::{CommandContext, CommandDispatchError},
+    protocol::{
+        commands::{CommandContext, CommandDispatchError},
+        resposnes::write_queue_track,
+    },
     transport::SessionBuilder,
 };
 
@@ -9,5 +16,137 @@ pub async fn clearerror(
     let _ = ctx.args.fixed_params::<0>()?;
 
     ctx.session.clear_error();
+    Ok(())
+}
+
+pub async fn currentsong(
+    mut ctx: CommandContext<'_, impl SessionBuilder>,
+) -> Result<(), CommandDispatchError> {
+    let _ = ctx.args.fixed_params::<0>()?;
+
+    let mut batch = BatchRequestBuilder::new();
+    let queue = batch.push(requests::GetQueuedTrackIds);
+    let current = batch.push(requests::GetCurrentQueuedTrack);
+
+    let mut res = ctx.session.send(batch.parallel()).await?;
+    let queue = res.take(queue)?;
+    let current = res.take(current)?;
+
+    if let Some(current) = current
+        && let Some(pos) = queue.iter().position(|&id| id == current.id)
+    {
+        write_queue_track(ctx.writer, pos, &current)?;
+    }
+
+    Ok(())
+}
+
+pub async fn status(
+    mut ctx: CommandContext<'_, impl SessionBuilder>,
+) -> Result<(), CommandDispatchError> {
+    let _ = ctx.args.fixed_params::<0>()?;
+
+    let mut batch = BatchRequestBuilder::new();
+    let volume = batch.push(requests::GetVolume);
+    let loop_mode = batch.push(requests::GetLoopMode);
+    let shuffle = batch.push(requests::GetShuffle);
+    let queue = batch.push(requests::GetQueuedTrackIds);
+    let playback_state = batch.push(requests::GetPlaybackState);
+    let current = batch.push(requests::GetCurrentQueuedTrack);
+    let current_position = batch.push(requests::GetPosition);
+    let jobs = batch.push(requests::ActiveJobs);
+
+    let mut res = ctx.session.send(batch.parallel()).await?;
+    let volume = res.take(volume)?;
+    let loop_mode = res.take(loop_mode)?;
+    let shuffle = res.take(shuffle)?;
+    let queue = res.take(queue)?;
+    let playback_state = res.take(playback_state)?;
+    let current = res.take(current)?;
+    let current_position = res.take(current_position)?;
+    let jobs = res.take(jobs)?;
+
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "Clamping volume to 0..=100"
+    )]
+    #[expect(
+        clippy::cast_sign_loss,
+        reason = "Volume should never be negative, and is clamped"
+    )]
+    let volume_percent = ((volume * 100.0) as u32).clamp(0, 100);
+
+    let (repeat, single) = match loop_mode {
+        hsm_ipc::LoopMode::None => (false, false),
+        hsm_ipc::LoopMode::Track => (true, true),
+        hsm_ipc::LoopMode::Playlist => (true, false),
+    };
+
+    let state = match playback_state {
+        hsm_ipc::PlaybackState::Playing => "play",
+        hsm_ipc::PlaybackState::Paused => "pause",
+        hsm_ipc::PlaybackState::Stopped => "stop",
+    };
+
+    writeln!(ctx.writer, "partition: default")?;
+    writeln!(ctx.writer, "volume: {volume_percent}")?;
+    writeln!(ctx.writer, "repeat: {}", u8::from(repeat))?;
+    writeln!(ctx.writer, "random: {}", u8::from(shuffle))?;
+    writeln!(ctx.writer, "single: {}", u8::from(single))?;
+    writeln!(ctx.writer, "consume: 0")?;
+    writeln!(ctx.writer, "playlist: {}", ctx.session.playlist_version())?;
+    writeln!(ctx.writer, "playlistlength: {}", queue.len())?;
+    writeln!(ctx.writer, "state: {state}")?;
+
+    if let Some(current) = current
+        && let Some(position) = queue.iter().position(|&id| id == current.id)
+    {
+        writeln!(ctx.writer, "song: {position}")?;
+        writeln!(ctx.writer, "songid: {}", current.id)?;
+
+        let next_idx = match (repeat, single) {
+            (true, true) => Some(position),
+            (true, false) => {
+                if position + 1 < queue.len() {
+                    Some(position + 1)
+                } else {
+                    Some(0)
+                }
+            }
+            (false, true) => None,
+            (false, false) => Some(position + 1),
+        };
+
+        if let Some(next_idx) = next_idx
+            && let Some(next) = queue.get(next_idx)
+        {
+            writeln!(ctx.writer, "nextsong: {next_idx}")?;
+            writeln!(ctx.writer, "nextsongid: {next}")?;
+        }
+
+        if playback_state != PlaybackState::Stopped {
+            writeln!(
+                ctx.writer,
+                "time: {}:{}",
+                current_position.as_secs(),
+                current.metadata.length.as_secs()
+            )?;
+            writeln!(ctx.writer, "elapsed: {:.3}", current_position.as_secs_f64())?;
+            writeln!(
+                ctx.writer,
+                "duration: {:.3}",
+                current.metadata.length.as_secs_f64()
+            )?;
+        }
+    }
+
+    if let Some(job) = jobs.iter().min_by_key(|job| job.0) {
+        writeln!(ctx.writer, "updating_db: {job}")?;
+    }
+
+    if let Some(error) = ctx.session.current_error() {
+        writeln!(ctx.writer, "error: {error}")?;
+    }
+
     Ok(())
 }

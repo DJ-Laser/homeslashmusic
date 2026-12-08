@@ -1,3 +1,5 @@
+use std::fmt::Display;
+
 use serde::{Deserialize, Serialize};
 
 use crate::{ArtistCredit, MusicBrainzId, PlaylistSummary, TrackGroupSummary, search_query};
@@ -5,6 +7,12 @@ use crate::{ArtistCredit, MusicBrainzId, PlaylistSummary, TrackGroupSummary, sea
 /// The databse identifier for an `Album`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AlbumId(pub u64);
+
+impl Display for AlbumId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AlbumSummary {

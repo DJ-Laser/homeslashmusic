@@ -7,6 +7,7 @@ use std::{
 };
 
 use futures_concurrency::future::Race as _;
+use log::error;
 use smol::io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufWriter};
 use thiserror::Error;
 
@@ -16,7 +17,7 @@ use crate::{
         ack::{CommandError, ErrorKind, ProtocolError},
         tokenizer::Tokenizer,
     },
-    session::{ClientSession, SubsystemMask},
+    session::{ClientSession, SessionError, SubsystemMask},
     transport::{MpdListener, SessionBuilder},
 };
 
@@ -52,6 +53,16 @@ impl From<io::Error> for CommandDispatchError {
 impl From<CommandError> for CommandDispatchError {
     fn from(value: CommandError) -> Self {
         Self::Protocol(value)
+    }
+}
+
+impl From<SessionError> for CommandDispatchError {
+    fn from(value: SessionError) -> Self {
+        error!("Error connecting to hsm-server: {value}");
+        Self::Protocol(CommandError {
+            kind: ErrorKind::System,
+            message: "Unexpected error occurred".into(),
+        })
     }
 }
 
@@ -236,6 +247,8 @@ async fn handle_single_command<L: MpdListener, S: SessionBuilder>(
 
     let (command_name, res) = handle_commands! {
         status::clearerror,
+        status::currentsong,
+        status::status,
     };
 
     match res {

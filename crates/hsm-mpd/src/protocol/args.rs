@@ -191,7 +191,7 @@ pub enum IdleSubsystem {
     Output,
     Options,
 
-    /// Variant for all valid subsystem names that homeslashmusic will never notify
+    /// Variant for all valid subsystem names that homeslashmusic will never notify.
     Never,
 }
 
