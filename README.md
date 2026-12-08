@@ -57,6 +57,12 @@ hsm p # Alias for `hsm play-pause`
 
 `hsm-server` also implements the [MIPRS](https://specifications.freedesktop.org/mpris-spec/latest/index.html) d-bus interface, so it is possible to control it using programs such as `playerctl`.
 
+## Using MPD clients
+
+The `hsm-mpd` program is an optional translation layer to allow mpd clients to connect to homeslashmusic. Due to protocol and feature differences, some commands may do nothing, and some idle events may never fire. `hsm-mpd` uses the `MPD_HOST` environment variable to open it's unix socket, falling back to `$XDG_RUNTIME_DIR/mpd/socket`. Currently TCP sockets are not supported.
+
+Currently, `hsm-mpd` only implements the `begin_command_list`, `clearerror`, `close` and `idle` commands. Events from `hsm-server` are recieved and cached while `idle` is not running, keeping compatibility with MPD.
+
 ## Database Usage
 
 Run `hsm update <PATH>` to load tracks into the database. You can use a path to a single audio file, or a directory, which will be searched recursively. There is currently no support for loading playlist files.
