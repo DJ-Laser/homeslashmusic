@@ -45,15 +45,15 @@ pub trait MpdListener {
     fn clean_up(&self);
 }
 
-pub async fn serve<L: MpdListener, B: SessionBuilder>(
+pub async fn serve<L: MpdListener, S: SessionBuilder>(
     listener: L,
     executor: &Arc<Executor<'static>>,
-    session_manager: &Arc<SessionManager<B>>,
+    session_manager: &Arc<SessionManager<S>>,
 ) -> Result<!, ListenError> {
     let listener = DropGuard::new(listener, |l| l.clean_up());
     let mut incoming = pin::pin!(listener.incoming().await?);
 
-    while let Some((mut reader, mut writer)) = incoming.next().await {
+    while let Some((reader, writer)) = incoming.next().await {
         let session_manager = session_manager.clone();
 
         executor
@@ -68,7 +68,7 @@ pub async fn serve<L: MpdListener, B: SessionBuilder>(
                     }
                 };
 
-                if let Err(error) = handle_client(&mut reader, &mut writer, session).await {
+                if let Err(error) = handle_client::<L, S>(reader, writer, session).await {
                     warn!("Error handling mpd client connection: {error}");
                 }
             })

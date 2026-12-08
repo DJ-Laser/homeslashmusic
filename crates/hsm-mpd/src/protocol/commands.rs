@@ -1,10 +1,17 @@
-use std::io;
+mod status;
 
-use smol::io::{AsyncBufRead, AsyncReadExt as _, AsyncWrite};
+use std::{io, ops::ControlFlow};
 
-use crate::protocol::{
-    ack::{ErrorKind, ProtocolError},
-    tokenizer::Tokenizer,
+use smol::io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufWriter};
+use thiserror::Error;
+
+use crate::{
+    protocol::{
+        ack::{CommandError, ErrorKind, ProtocolError},
+        tokenizer::Tokenizer,
+    },
+    session::ClientSession,
+    transport::{MpdListener, SessionBuilder},
 };
 
 const MAX_INPUT_BUFFER_SIZE: u64 = 8192 * 1024;
@@ -15,13 +22,66 @@ pub enum CommandListMode {
     WithListOk,
 }
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug, Error)]
 pub enum DispatchError {
     #[error(transparent)]
     Io(#[from] io::Error),
 
     #[error(transparent)]
     Protocol(#[from] ProtocolError),
+}
+
+#[derive(Debug)]
+pub enum CommandDispatchError {
+    Io(io::Error),
+    Protocol(CommandError),
+}
+
+impl From<io::Error> for CommandDispatchError {
+    fn from(value: io::Error) -> Self {
+        Self::Io(value)
+    }
+}
+
+impl From<CommandError> for CommandDispatchError {
+    fn from(value: CommandError) -> Self {
+        Self::Protocol(value)
+    }
+}
+
+impl From<hsm_ipc::client::ClientError> for CommandDispatchError {
+    fn from(value: hsm_ipc::client::ClientError) -> Self {
+        use hsm_ipc::client::ClientError;
+
+        let error = match value {
+            ClientError::Protocol(hsm_ipc::ProtocolError::NotFound(msg)) => CommandError {
+                kind: ErrorKind::NoExist,
+                message: msg,
+            },
+            ClientError::Protocol(hsm_ipc::ProtocolError::Arguments(msg)) => CommandError {
+                kind: ErrorKind::Arg,
+                message: msg,
+            },
+            ClientError::Protocol(hsm_ipc::ProtocolError::RequestNotPermitted(msg)) => {
+                CommandError {
+                    kind: ErrorKind::Permission,
+                    message: msg,
+                }
+            }
+            other => CommandError {
+                kind: ErrorKind::System,
+                message: other.to_string(),
+            },
+        };
+
+        Self::Protocol(error)
+    }
+}
+
+struct CommandContext<'a, S: SessionBuilder> {
+    args: Tokenizer<'a>,
+    writer: &'a mut Vec<u8>,
+    session: &'a mut ClientSession<S::Reader, S::Writer>,
 }
 
 fn unknown_command(command_name: &str, command_index: usize) -> ProtocolError {
@@ -33,50 +93,156 @@ fn unknown_command(command_name: &str, command_index: usize) -> ProtocolError {
     }
 }
 
-pub async fn handle_command<R, W>(reader: &mut R, writer: &mut W) -> Result<(), DispatchError>
-where
-    R: AsyncBufRead + Unpin,
-    W: AsyncWrite + Unpin,
-{
+pub async fn handle_command<L: MpdListener, S: SessionBuilder>(
+    reader: &mut L::Reader,
+    writer: &mut BufWriter<L::Writer>,
+    session: &mut ClientSession<S::Reader, S::Writer>,
+) -> Result<ControlFlow<()>, DispatchError> {
     let mut reader = reader.take(MAX_INPUT_BUFFER_SIZE);
 
-    let mut line = String::new();
-    reader.read_to_string(&mut line).await?;
-
-    let mut tokenizer = Tokenizer::new(&mut line);
-    let command_name = tokenizer
-        .command_name()
-        .map_err(|error| error.with_context(0, ""))?;
-
-    match command_name {
-        "command_list_begin" => {
-            if !tokenizer.is_empty() {
-                return Err(unknown_command(command_name, 0).into());
-            }
-
-            handle_command_list(&mut reader, writer, CommandListMode::Normal).await?;
-        }
-        "command_list_ok_begin" => {
-            if !tokenizer.is_empty() {
-                return Err(unknown_command(command_name, 0).into());
-            }
-
-            handle_command_list(&mut reader, writer, CommandListMode::WithListOk).await?;
-        }
-        _ => todo!(),
+    let mut input_buf = String::new();
+    if reader.read_line(&mut input_buf).await? == 0 {
+        return Ok(ControlFlow::Break(()));
     }
 
-    Ok(())
+    match input_buf.trim_end() {
+        "command_list_begin" => {
+            handle_command_list::<L, S>(
+                CommandListMode::Normal,
+                &mut input_buf,
+                reader,
+                writer,
+                session,
+            )
+            .await
+        }
+        "command_list_ok_begin" => {
+            handle_command_list::<L, S>(
+                CommandListMode::WithListOk,
+                &mut input_buf,
+                reader,
+                writer,
+                session,
+            )
+            .await
+        }
+
+        _ => {
+            handle_single_command::<L, S>(
+                true,
+                &mut input_buf,
+                0,
+                reader.into_inner(),
+                writer,
+                session,
+            )
+            .await
+        }
+    }
 }
 
-pub async fn handle_command_list<R, W>(
-    reader: &mut R,
-    writer: &mut W,
+async fn handle_command_list<L: MpdListener, S: SessionBuilder>(
     mode: CommandListMode,
-) -> Result<(), DispatchError>
-where
-    R: AsyncBufRead + Unpin,
-    W: AsyncWrite + Unpin,
-{
+    input_buf: &mut String,
+    mut reader: smol::io::Take<&mut L::Reader>,
+    writer: &mut BufWriter<L::Writer>,
+    session: &mut ClientSession<S::Reader, S::Writer>,
+) -> Result<ControlFlow<()>, DispatchError> {
+    let mut command_byte_spans = Vec::new();
+
+    loop {
+        let line_start = input_buf.len();
+        if reader.read_line(input_buf).await? == 0 {
+            return Ok(ControlFlow::Break(()));
+        }
+
+        let line_end = input_buf.len();
+
+        if input_buf[line_start..line_end].trim_end() == "command_list_end" {
+            break;
+        }
+
+        command_byte_spans.push(line_start..line_end);
+    }
+
+    let reader = reader.into_inner();
+
+    for (idx, command_span) in command_byte_spans.into_iter().enumerate() {
+        let command = &mut input_buf[command_span];
+
+        if handle_single_command::<L, S>(false, command, idx, reader, writer, session)
+            .await?
+            .is_break()
+        {
+            return Ok(ControlFlow::Break(()));
+        }
+
+        if mode == CommandListMode::WithListOk {
+            writer.write_all("list_OK\n".as_bytes()).await?;
+        }
+    }
+
+    Ok(ControlFlow::Continue(()))
+}
+
+async fn handle_single_command<L: MpdListener, S: SessionBuilder>(
+    allow_idle: bool,
+    input: &mut str,
+    command_index: usize,
+    reader: &mut L::Reader,
+    writer: &mut BufWriter<L::Writer>,
+    session: &mut ClientSession<S::Reader, S::Writer>,
+) -> Result<ControlFlow<()>, DispatchError> {
+    let mut tokenizer = Tokenizer::new(input);
+    let command_name = tokenizer
+        .command_name()
+        .map_err(|error| error.with_context(command_index, ""))?;
+
+    let mut output_buf = Vec::new();
+
+    let ctx = CommandContext::<S> {
+        args: tokenizer,
+        writer: &mut output_buf,
+        session,
+    };
+
+    macro_rules! handle_commands {
+        ($($module:ident :: $name:ident,)*) => {
+            match command_name {
+                $(stringify!($name) => (stringify!($name), $module::$name(ctx).await.map(|()| ControlFlow::Break(()))),)*
+                "close" => ("close", Ok(ControlFlow::Continue(()))),
+                "idle" => {
+                    ("idle", if allow_idle {
+                         handle_idle::<L, S>(reader, ctx).await
+                    } else {
+                        Ok(ControlFlow::Break(()))
+                    })
+                },
+
+                _ => return Err(unknown_command(command_name, command_index).into()),
+            }
+        };
+    }
+
+    let (command_name, res) = handle_commands! {
+        status::clearerror,
+    };
+
+    match res {
+        Err(CommandDispatchError::Io(error)) => Err(DispatchError::Io(error)),
+        Err(CommandDispatchError::Protocol(command_error)) => Err(DispatchError::Protocol(
+            command_error.with_context(command_index, command_name),
+        )),
+        Ok(cf) => {
+            writer.write_all(&output_buf).await?;
+            Ok(cf)
+        }
+    }
+}
+
+async fn handle_idle<L: MpdListener, S: SessionBuilder>(
+    reader: &mut L::Reader,
+    mut ctx: CommandContext<'_, impl SessionBuilder>,
+) -> Result<ControlFlow<()>, CommandDispatchError> {
     todo!()
 }

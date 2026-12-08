@@ -1,39 +1,52 @@
 mod ack;
 mod args;
 mod commands;
-mod responses;
 mod tokenizer;
 
 pub use args::*;
 
-use std::io;
+use std::{fmt::Write as _, io, ops::ControlFlow};
 
-use smol::io::{AsyncBufRead, AsyncBufReadExt as _, AsyncWrite, AsyncWriteExt as _};
+use smol::io::{AsyncWriteExt as _, BufWriter};
 
-use crate::session::ClientSession;
+use crate::{
+    protocol::commands::{DispatchError, handle_command},
+    session::ClientSession,
+    transport::{MpdListener, SessionBuilder},
+};
 
 const MPD_GREETING: &str = "OK MPD 0.25.0\n";
 
-pub async fn handle_client<R, W>(
-    reader: &mut R,
-    writer: &mut W,
-    session: ClientSession<impl AsyncBufRead + Unpin, impl AsyncWrite + Unpin>,
-) -> io::Result<()>
-where
-    R: AsyncBufRead + Unpin,
-    W: AsyncWrite + Unpin,
-{
+pub async fn handle_client<L: MpdListener, S: SessionBuilder>(
+    mut reader: L::Reader,
+    writer: L::Writer,
+    mut session: ClientSession<S::Reader, S::Writer>,
+) -> io::Result<()> {
+    let mut writer = BufWriter::new(writer);
+    let mut error_buf = String::new();
     writer.write_all(MPD_GREETING.as_bytes()).await?;
     writer.flush().await?;
 
-    let mut line_buf = String::new();
     loop {
-        line_buf.clear();
-        if reader.read_line(&mut line_buf).await? == 0 {
-            return Ok(());
+        match handle_command::<L, S>(&mut reader, &mut writer, &mut session).await {
+            Err(DispatchError::Io(error)) if error.kind() == io::ErrorKind::UnexpectedEof => {
+                return Ok(());
+            }
+            Err(DispatchError::Io(error)) => return Err(error),
+            Err(DispatchError::Protocol(error)) => {
+                error_buf.clear();
+                _ = writeln!(error_buf, "{error}");
+                writer.write_all(error_buf.as_bytes()).await?;
+            }
+            Ok(ControlFlow::Continue(())) => {
+                writer.write_all("OK\n".as_bytes()).await?;
+            }
+            Ok(ControlFlow::Break(())) => {
+                writer.flush().await?;
+                return Ok(());
+            }
         }
 
-        let _ = &line_buf;
-        todo!()
+        writer.flush().await?;
     }
 }

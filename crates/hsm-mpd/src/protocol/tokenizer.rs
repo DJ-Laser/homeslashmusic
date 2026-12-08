@@ -1,4 +1,4 @@
-use std::mem;
+use std::{mem, ops::RangeInclusive};
 
 use crate::protocol::ack::{CommandError, ErrorKind};
 
@@ -23,18 +23,52 @@ impl<'a> Tokenizer<'a> {
         Ok(command_name)
     }
 
-    pub fn params(&mut self, len: usize, command_name: &str) -> Result<Vec<&'a str>, CommandError> {
-        let mut params = Vec::with_capacity(len);
+    pub fn params(
+        &mut self,
+        num_args: RangeInclusive<usize>,
+    ) -> Result<Vec<&'a str>, CommandError> {
+        let mut params = Vec::with_capacity(*num_args.end());
 
         while let Some(param) = self.next_param()? {
-            if params.len() == len {
+            if params.len() == *num_args.end() {
                 return Err(CommandError {
                     kind: ErrorKind::Arg,
-                    message: format!("too many arguments for \"{command_name}\""),
+                    message: "too many arguments".to_owned(),
                 });
             }
 
             params.push(param);
+        }
+
+        if params.len() < *num_args.start() {
+            return Err(CommandError {
+                kind: ErrorKind::Arg,
+                message: "too few arguments".to_owned(),
+            });
+        }
+
+        Ok(params)
+    }
+
+    pub fn fixed_params<const N: usize>(&mut self) -> Result<[&'a str; N], CommandError> {
+        let mut params = [""; N];
+
+        for param_slot in &mut params {
+            let Some(param) = self.next_param()? else {
+                return Err(CommandError {
+                    kind: ErrorKind::Arg,
+                    message: "too few arguments".to_owned(),
+                });
+            };
+
+            *param_slot = param;
+        }
+
+        if self.next_param()?.is_some() {
+            return Err(CommandError {
+                kind: ErrorKind::Arg,
+                message: "too many arguments".to_owned(),
+            });
         }
 
         Ok(params)
@@ -42,6 +76,10 @@ impl<'a> Tokenizer<'a> {
 
     pub fn is_empty(&self) -> bool {
         self.input.is_empty()
+    }
+
+    pub fn remaining_len(&self) -> usize {
+        self.input.len()
     }
 
     fn peek(&mut self) -> Option<char> {

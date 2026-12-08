@@ -13,13 +13,13 @@ use crate::transport::SessionBuilder;
 #[error(transparent)]
 pub struct SessionError(#[from] hsm_ipc::client::ClientError);
 
-pub struct SessionManager<B> {
+pub struct SessionManager<S> {
     notify_tx: async_watch::Sender<SubsystemVersions>,
-    connection_builder: B,
+    connection_builder: S,
 }
 
-impl<B: SessionBuilder> SessionManager<B> {
-    pub fn new(connection_builder: B) -> Self {
+impl<S: SessionBuilder> SessionManager<S> {
+    pub fn new(connection_builder: S) -> Self {
         let notify_tx = async_watch::Sender::new(SubsystemVersions::default());
 
         Self {
@@ -30,7 +30,7 @@ impl<B: SessionBuilder> SessionManager<B> {
 
     pub async fn events_listener(
         &self,
-    ) -> Result<IdleEventListener<B::Reader, B::Writer>, SessionError> {
+    ) -> Result<IdleEventListener<S::Reader, S::Writer>, SessionError> {
         let (reader, writer) = self
             .connection_builder
             .connect()
@@ -42,7 +42,7 @@ impl<B: SessionBuilder> SessionManager<B> {
         Ok(IdleEventListener::new(connection, self.notify_tx.clone()))
     }
 
-    pub async fn session(&self) -> Result<ClientSession<B::Reader, B::Writer>, SessionError> {
+    pub async fn session(&self) -> Result<ClientSession<S::Reader, S::Writer>, SessionError> {
         let (reader, writer) = self
             .connection_builder
             .connect()

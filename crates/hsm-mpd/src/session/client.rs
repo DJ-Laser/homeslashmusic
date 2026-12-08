@@ -13,6 +13,7 @@ pub struct ClientSession<R, W> {
     connection: Client<R, W>,
     notify_rx: async_watch::Receiver<SubsystemVersions>,
     last_subsystem_versions: SubsystemVersions,
+    current_error_message: String,
 }
 
 impl<R, W> ClientSession<R, W> {
@@ -24,11 +25,24 @@ impl<R, W> ClientSession<R, W> {
             connection,
             notify_rx: notify_tx.subscribe(),
             last_subsystem_versions: notify_tx.borrow().clone(),
+            current_error_message: String::new(),
         }
     }
 
     pub fn playlist_version(&self) -> u32 {
         self.notify_rx.borrow().get(IdleSubsystem::Playlist)
+    }
+
+    pub fn clear_error(&mut self) {
+        self.current_error_message.clear();
+    }
+
+    pub fn current_error(&self) -> Option<&str> {
+        if self.current_error_message.is_empty() {
+            return None;
+        }
+
+        Some(&self.current_error_message)
     }
 }
 

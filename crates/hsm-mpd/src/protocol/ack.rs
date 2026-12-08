@@ -1,5 +1,6 @@
 use thiserror::Error;
 
+#[expect(dead_code, reason = "Enum lists all of the mpd error variants")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum ErrorKind {
@@ -33,6 +34,7 @@ pub struct ProtocolError {
     pub message: String,
 }
 
+#[derive(Debug)]
 pub struct CommandError {
     pub kind: ErrorKind,
     pub message: String,
