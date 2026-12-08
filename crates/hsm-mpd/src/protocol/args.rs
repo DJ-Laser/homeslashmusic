@@ -1,4 +1,4 @@
-use std::{num::ParseIntError, range::Range, str::FromStr};
+use std::{fmt::Display, num::ParseIntError, range::Range, str::FromStr};
 
 use crate::protocol::ack::{CommandError, ErrorKind};
 
@@ -190,6 +190,13 @@ pub enum IdleSubsystem {
     Mixer,
     Output,
     Options,
+
+    /// Variant for all valid subsystem names that homeslashmusic will never notify
+    Never,
+}
+
+impl IdleSubsystem {
+    pub const NUM_SUBSYSTEMS: usize = 8;
 }
 
 impl FromStr for IdleSubsystem {
@@ -205,6 +212,9 @@ impl FromStr for IdleSubsystem {
             "mixer" => Ok(Self::Mixer),
             "output" => Ok(Self::Output),
             "options" => Ok(Self::Options),
+            "partition" | "sticker" | "subscription" | "message" | "neighbor" | "mount" => {
+                Ok(Self::Never)
+            }
             _ => Err(CommandError {
                 kind: ErrorKind::Arg,
                 message: format!("Unrecognized idle event: {s}"),
@@ -213,17 +223,18 @@ impl FromStr for IdleSubsystem {
     }
 }
 
-impl IdleSubsystem {
-    pub const fn as_str(self) -> &'static str {
+impl Display for IdleSubsystem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Database => "database",
-            Self::Update => "update",
-            Self::StoredPlaylist => "stored_playlist",
-            Self::Playlist => "playlist",
-            Self::Player => "player",
-            Self::Mixer => "mixer",
-            Self::Output => "output",
-            Self::Options => "options",
+            Self::Database => write!(f, "database"),
+            Self::Update => write!(f, "update"),
+            Self::StoredPlaylist => write!(f, "stored_playlist"),
+            Self::Playlist => write!(f, "playlist"),
+            Self::Player => write!(f, "player"),
+            Self::Mixer => write!(f, "mixer"),
+            Self::Output => write!(f, "output"),
+            Self::Options => write!(f, "options"),
+            Self::Never => Ok(()),
         }
     }
 }

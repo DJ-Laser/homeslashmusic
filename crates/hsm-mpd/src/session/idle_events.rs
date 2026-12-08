@@ -12,6 +12,10 @@ impl SubsystemMask {
     pub const ALL: Self = Self(0xFF);
 
     pub fn from_subsystem(subsystem: IdleSubsystem) -> Self {
+        if subsystem == IdleSubsystem::Never {
+            return Self::EMPTY;
+        }
+
         Self(1 << (subsystem as u16))
     }
 
@@ -24,10 +28,18 @@ impl SubsystemMask {
     }
 
     pub fn insert(self, subsystem: IdleSubsystem) -> Self {
+        if subsystem == IdleSubsystem::Never {
+            return self;
+        }
+
         self.union(Self::from_subsystem(subsystem))
     }
 
     pub fn contains(self, subsystem: IdleSubsystem) -> bool {
+        if subsystem == IdleSubsystem::Never {
+            return false;
+        }
+
         !self.intersect(Self::from_subsystem(subsystem)).is_empty()
     }
 
@@ -53,17 +65,39 @@ impl SubsystemMask {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SubsystemVersions {
-    versions: [u32; 8],
+    versions: [u32; IdleSubsystem::NUM_SUBSYSTEMS],
 }
 
 impl SubsystemVersions {
     pub fn get(&self, subsystem: IdleSubsystem) -> u32 {
+        if subsystem == IdleSubsystem::Never {
+            return 0;
+        }
+
         self.versions[subsystem as usize]
     }
 
     fn bump(&mut self, subsystem: IdleSubsystem) {
+        if subsystem == IdleSubsystem::Never {
+            return;
+        }
+
         let version = &mut self.versions[subsystem as usize];
         *version = version.wrapping_add(1);
+    }
+
+    pub fn is_behind(&mut self, new: &Self, filter: SubsystemMask) -> bool {
+        for subsystem in filter.iter() {
+            let self_version = &mut self.versions[subsystem as usize];
+            let new_version = new.versions[subsystem as usize];
+
+            // new_version can wrap and end up lower than self_version
+            if *self_version != new_version {
+                return true;
+            }
+        }
+
+        false
     }
 
     /// Update self to the new versions and return the changed subsystems.

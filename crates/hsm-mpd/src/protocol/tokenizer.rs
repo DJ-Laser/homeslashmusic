@@ -23,6 +23,14 @@ impl<'a> Tokenizer<'a> {
         Ok(command_name)
     }
 
+    pub fn next_param(&mut self) -> Result<Option<&'a str>, CommandError> {
+        if let Some('"') = self.peek() {
+            self.next_quoted()
+        } else {
+            self.next_unquoted()
+        }
+    }
+
     pub fn params(
         &mut self,
         num_args: RangeInclusive<usize>,
@@ -253,13 +261,5 @@ impl<'a> Tokenizer<'a> {
         self.trim_start();
 
         Ok(Some(unquoted))
-    }
-
-    fn next_param(&mut self) -> Result<Option<&'a str>, CommandError> {
-        if let Some('"') = self.peek() {
-            self.next_quoted()
-        } else {
-            self.next_unquoted()
-        }
     }
 }

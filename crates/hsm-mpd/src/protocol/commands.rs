@@ -1,16 +1,22 @@
 mod status;
 
-use std::{io, ops::ControlFlow};
+use std::{
+    io::{self, Write as _},
+    ops::ControlFlow,
+    str::FromStr as _,
+};
 
+use futures_concurrency::future::Race as _;
 use smol::io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufWriter};
 use thiserror::Error;
 
 use crate::{
     protocol::{
+        IdleSubsystem,
         ack::{CommandError, ErrorKind, ProtocolError},
         tokenizer::Tokenizer,
     },
-    session::ClientSession,
+    session::{ClientSession, SubsystemMask},
     transport::{MpdListener, SessionBuilder},
 };
 
@@ -128,11 +134,13 @@ pub async fn handle_command<L: MpdListener, S: SessionBuilder>(
         }
 
         _ => {
+            let reader_limit = reader.limit();
             handle_single_command::<L, S>(
                 true,
                 &mut input_buf,
                 0,
                 reader.into_inner(),
+                reader_limit,
                 writer,
                 session,
             )
@@ -165,12 +173,13 @@ async fn handle_command_list<L: MpdListener, S: SessionBuilder>(
         command_byte_spans.push(line_start..line_end);
     }
 
+    let reader_limit = reader.limit();
     let reader = reader.into_inner();
 
     for (idx, command_span) in command_byte_spans.into_iter().enumerate() {
         let command = &mut input_buf[command_span];
 
-        if handle_single_command::<L, S>(false, command, idx, reader, writer, session)
+        if handle_single_command::<L, S>(false, command, idx, reader, reader_limit, writer, session)
             .await?
             .is_break()
         {
@@ -190,6 +199,7 @@ async fn handle_single_command<L: MpdListener, S: SessionBuilder>(
     input: &mut str,
     command_index: usize,
     reader: &mut L::Reader,
+    reader_limit: u64,
     writer: &mut BufWriter<L::Writer>,
     session: &mut ClientSession<S::Reader, S::Writer>,
 ) -> Result<ControlFlow<()>, DispatchError> {
@@ -209,11 +219,11 @@ async fn handle_single_command<L: MpdListener, S: SessionBuilder>(
     macro_rules! handle_commands {
         ($($module:ident :: $name:ident,)*) => {
             match command_name {
-                $(stringify!($name) => (stringify!($name), $module::$name(ctx).await.map(|()| ControlFlow::Break(()))),)*
-                "close" => ("close", Ok(ControlFlow::Continue(()))),
+                $(stringify!($name) => (stringify!($name), $module::$name(ctx).await.map(|()| ControlFlow::Continue(()))),)*
+                "close" => ("close", Ok(ControlFlow::Break(()))),
                 "idle" => {
                     ("idle", if allow_idle {
-                         handle_idle::<L, S>(reader, ctx).await
+                         handle_idle::<L, S>(reader.take(reader_limit), ctx).await
                     } else {
                         Ok(ControlFlow::Break(()))
                     })
@@ -241,8 +251,52 @@ async fn handle_single_command<L: MpdListener, S: SessionBuilder>(
 }
 
 async fn handle_idle<L: MpdListener, S: SessionBuilder>(
-    reader: &mut L::Reader,
+    mut reader: smol::io::Take<&mut L::Reader>,
     mut ctx: CommandContext<'_, impl SessionBuilder>,
 ) -> Result<ControlFlow<()>, CommandDispatchError> {
-    todo!()
+    const NOIDLE: &str = "noidle";
+
+    let mut filter = SubsystemMask::EMPTY;
+    let mut has_args = false;
+
+    while let Some(name) = ctx.args.next_param()? {
+        let subsystem = IdleSubsystem::from_str(name)?;
+        filter = filter.insert(subsystem);
+        has_args = true;
+    }
+
+    if !has_args {
+        filter = SubsystemMask::ALL;
+    }
+
+    let mut line_buf = String::new();
+
+    if (
+        async {
+            reader.read_line(&mut line_buf).await?;
+            if line_buf.trim_end() == NOIDLE {
+                Ok::<ControlFlow<()>, io::Error>(ControlFlow::Continue(()))
+            } else {
+                Ok(ControlFlow::Break(()))
+            }
+        },
+        async {
+            ctx.session.wait_for_subsystem_change(filter).await;
+            Ok(ControlFlow::Continue(()))
+        },
+    )
+        .race()
+        .await?
+        .is_break()
+    {
+        return Ok(ControlFlow::Break(()));
+    }
+
+    let changed = ctx.session.read_and_update_subsystems(filter);
+
+    for subsystem in changed.iter() {
+        writeln!(ctx.writer, "changed: {subsystem}")?;
+    }
+
+    Ok(ControlFlow::Continue(()))
 }

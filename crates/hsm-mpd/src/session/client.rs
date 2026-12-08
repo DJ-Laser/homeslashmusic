@@ -55,16 +55,22 @@ impl<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin> ClientSession<R, W> {
         Ok(response)
     }
 
-    pub async fn idle(&mut self, subsystem_filter: SubsystemMask) -> SubsystemMask {
+    pub fn read_and_update_subsystems(&mut self, subsystem_filter: SubsystemMask) -> SubsystemMask {
+        let latest = self.notify_rx.borrow_and_update();
+        self.last_subsystem_versions
+            .update(&latest, subsystem_filter)
+    }
+
+    pub async fn wait_for_subsystem_change(&mut self, subsystem_filter: SubsystemMask) {
         loop {
             let changed = {
                 let latest = self.notify_rx.borrow_and_update();
                 self.last_subsystem_versions
-                    .update(&latest, subsystem_filter)
+                    .is_behind(&latest, subsystem_filter)
             };
 
-            if !changed.is_empty() {
-                return changed;
+            if changed {
+                return;
             }
 
             let Ok(()) = self.notify_rx.changed().await else {
