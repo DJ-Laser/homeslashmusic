@@ -230,6 +230,34 @@ impl DatabaseHandle {
         self.read_db(|db| db.get_playlist_details(id.into()))
     }
 
+    pub fn search_general(
+        &self,
+        query: &hsm_ipc::GeneralSearchQuery,
+    ) -> hsm_ipc::SearchPage<hsm_ipc::SearchResult> {
+        self.read_db(|db| db.search_general(query))
+    }
+
+    pub fn search_songs_or_tracks(
+        &self,
+        query: &hsm_ipc::SongOrTrackSearchQuery,
+    ) -> hsm_ipc::SearchPage<hsm_ipc::SongOrTrack> {
+        self.read_db(|db| db.search_songs_or_tracks(query))
+    }
+
+    pub fn search_albums_or_track_groups(
+        &self,
+        query: &hsm_ipc::AlbumOrTrackGroupSearchQuery,
+    ) -> hsm_ipc::SearchPage<hsm_ipc::AlbumOrTrackGroup> {
+        self.read_db(|db| db.search_albums_or_track_groups(query))
+    }
+
+    pub fn search_insert_items(
+        &self,
+        query: &hsm_ipc::InsertItemSearchQuery,
+    ) -> hsm_ipc::SearchPage<hsm_ipc::InsertItemSummary> {
+        self.read_db(|db| db.search_insert_items(query))
+    }
+
     pub fn search_tracks(
         &self,
         query: &hsm_ipc::TrackSearchQuery,
@@ -270,13 +298,6 @@ impl DatabaseHandle {
         query: &hsm_ipc::PlaylistSearchQuery,
     ) -> hsm_ipc::SearchPage<hsm_ipc::PlaylistSummary> {
         self.read_db(|db| db.search_playlists(query))
-    }
-
-    pub fn search_general(
-        &self,
-        query: &hsm_ipc::GeneralSearchQuery,
-    ) -> hsm_ipc::SearchPage<hsm_ipc::SearchResult> {
-        self.read_db(|db| db.search_general(query))
     }
 }
 

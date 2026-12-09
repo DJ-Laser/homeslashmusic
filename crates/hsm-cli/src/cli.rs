@@ -1,7 +1,7 @@
 use std::{collections::HashMap, num::ParseFloatError, time::Duration};
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use hsm_ipc::{GeneralFilterKey, GeneralSearchQuery, SeekPosition};
+use hsm_ipc::{InsertItemFilterKey, InsertItemSearchQuery, SeekPosition};
 
 #[derive(Debug, Parser)]
 pub struct Cli {
@@ -85,10 +85,11 @@ impl SearchQuery {
     }
 }
 
-impl From<&SearchQuery> for GeneralSearchQuery {
+impl From<&SearchQuery> for InsertItemSearchQuery {
     fn from(val: &SearchQuery) -> Self {
-        GeneralSearchQuery {
-            filters: HashMap::from([(GeneralFilterKey::default(), val.string())]),
+        InsertItemSearchQuery {
+            filters: HashMap::from([(InsertItemFilterKey::default(), val.string())]),
+            limit: Some(1),
             ..Default::default()
         }
     }

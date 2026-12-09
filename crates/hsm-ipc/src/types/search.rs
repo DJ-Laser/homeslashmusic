@@ -120,12 +120,78 @@ pub trait SearchQuery {
 }
 
 search_query! {
+    query: SongOrTrackSearchQuery,
+    output: SongOrTrack,
+    filter_key: SongOrTrackFilterKey {
+        TitleAlbumArtist,
+        Title,
+        Artist,
+        /// If present (including ""), filters for songs that have playable tracks.
+        /// Non-empty strings filter by the associated track's provider.
+        /// Tracks not linked to a song will be filtered by provider if the string is non-empty.
+        Provider,
+    },
+    sort_key: SongOrTrackSortKey {
+        Title,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum SongOrTrack {
+    Track(TrackSummary),
+    Song(SongSummary),
+}
+
+impl From<SongOrTrack> for InsertItem {
+    fn from(value: SongOrTrack) -> Self {
+        match value {
+            SongOrTrack::Track(track) => InsertItem::Track(track.id),
+            SongOrTrack::Song(song) => InsertItem::Song(song.id),
+        }
+    }
+}
+
+search_query! {
+    query: AlbumOrTrackGroupSearchQuery,
+    output: AlbumOrTrackGroup,
+    filter_key: AlbumOrTrackGroupFilterKey {
+        TitleArtist,
+        Title,
+        Artist,
+        /// If present (including ""), filters for albums that have playable tracks groups.
+        /// Non-empty strings filter by the associated track's provider.
+        /// Track groups not linked to an album will be filtered by provider if the string is non-empty.
+        Provider,
+    },
+    sort_key: AlbumOrTrackGroupSortKey {
+        Title,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum AlbumOrTrackGroup {
+    TrackGroup(TrackGroupSummary),
+    Album(AlbumSummary),
+}
+
+impl From<AlbumOrTrackGroup> for InsertItem {
+    fn from(value: AlbumOrTrackGroup) -> Self {
+        match value {
+            AlbumOrTrackGroup::TrackGroup(group) => InsertItem::TrackGroup(group.id),
+            AlbumOrTrackGroup::Album(album) => InsertItem::Album(album.id),
+        }
+    }
+}
+
+search_query! {
     query: GeneralSearchQuery,
     output: SearchResult,
     filter_key: GeneralFilterKey {
-        /// Matches title/name, artist, or album/group depending on entity type
+        /// Equivalent to the most general filter key for the filtered entity type
         Any,
-        Title,
+        /// Matches track/album/etc title or artist name
+        TitleOrName,
+        /// Matches track/album/etc artists or artist name
         Artist,
         Genre,
         /// If present (including ""), filters for entities that have playable tracks/groups.
@@ -134,7 +200,6 @@ search_query! {
     },
     sort_key: GeneralSortKey {
         Title,
-        Provider,
     },
 }
 
@@ -148,17 +213,41 @@ pub enum SearchResult {
     Playlist(PlaylistSummary),
 }
 
-impl TryFrom<SearchResult> for InsertItem {
-    type Error = SearchResult;
+search_query! {
+    query: InsertItemSearchQuery,
+    output: InsertItemSummary,
+    filter_key: InsertItemFilterKey {
+        /// Equivalent to the most general filter key for the filtered entity type
+        Any,
+        Title,
+        Artist,
+        Genre,
+        /// If present (including ""), filters for entities that have playable tracks/groups.
+        /// Non-empty strings filter by the associated track/group's provider.
+        Provider,
+    },
+    sort_key: InsertItemSortKey {
+        Title,
+    },
+}
 
-    fn try_from(value: SearchResult) -> Result<Self, Self::Error> {
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum InsertItemSummary {
+    Track(TrackSummary),
+    Song(SongSummary),
+    TrackGroup(TrackGroupSummary),
+    Album(AlbumSummary),
+    Playlist(PlaylistSummary),
+}
+
+impl From<InsertItemSummary> for InsertItem {
+    fn from(value: InsertItemSummary) -> Self {
         match value {
-            SearchResult::Track(track) => Ok(InsertItem::Track(track.id)),
-            SearchResult::Song(song) => Ok(InsertItem::Song(song.id)),
-            SearchResult::TrackGroup(group) => Ok(InsertItem::TrackGroup(group.id)),
-            SearchResult::Album(album) => Ok(InsertItem::Album(album.id)),
-            SearchResult::Artist(artist) => Err(SearchResult::Artist(artist)),
-            SearchResult::Playlist(playlist) => Ok(InsertItem::Playlist(playlist.id)),
+            InsertItemSummary::Track(track) => InsertItem::Track(track.id),
+            InsertItemSummary::Song(song) => InsertItem::Song(song.id),
+            InsertItemSummary::TrackGroup(group) => InsertItem::TrackGroup(group.id),
+            InsertItemSummary::Album(album) => InsertItem::Album(album.id),
+            InsertItemSummary::Playlist(playlist) => InsertItem::Playlist(playlist.id),
         }
     }
 }
