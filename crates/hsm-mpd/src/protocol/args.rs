@@ -3,24 +3,32 @@ use std::{fmt::Display, num::ParseIntError, range::Range, str::FromStr};
 use crate::protocol::ack::{CommandError, ErrorKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SingleMode {
+pub enum OneshotMode {
     Off,
     On,
-    OneShot,
+    Oneshot,
 }
 
-impl FromStr for SingleMode {
-    type Err = CommandError;
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
+impl OneshotMode {
+    pub fn parse_for(s: &str, label: &str) -> Result<Self, CommandError> {
         match s {
             "0" => Ok(Self::Off),
             "1" => Ok(Self::On),
-            "oneshot" => Ok(Self::OneShot),
+            "oneshot" => Ok(Self::Oneshot),
             _ => Err(CommandError {
                 kind: ErrorKind::Arg,
-                message: "Unrecognized single mode, expected 0, 1, or oneshot".into(),
+                message: format!("Unrecognized {label} mode, expected 0, 1, or oneshot"),
             }),
+        }
+    }
+}
+
+impl Display for OneshotMode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Off => f.write_str("0"),
+            Self::On => f.write_str("1"),
+            Self::Oneshot => f.write_str("oneshot"),
         }
     }
 }

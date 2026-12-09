@@ -8,6 +8,7 @@ use hsm_ipc::{
 
 use crate::{
     protocol::{
+        OneshotMode,
         commands::{CommandContext, CommandDispatchError},
         resposnes::write_queue_track,
     },
@@ -53,6 +54,7 @@ pub async fn status(
     let mut batch = BatchRequestBuilder::new();
     let volume = batch.push(requests::GetVolume);
     let loop_mode = batch.push(requests::GetLoopMode);
+    let single_mode = batch.push(requests::GetSingleMode);
     let shuffle = batch.push(requests::GetShuffle);
     let queue = batch.push(requests::GetQueuedTrackIds);
     let playback_state = batch.push(requests::GetPlaybackState);
@@ -63,6 +65,7 @@ pub async fn status(
     let mut res = ctx.session.send(batch.parallel()).await?;
     let volume = res.take(volume)?;
     let loop_mode = res.take(loop_mode)?;
+    let single_mode = res.take(single_mode)?;
     let shuffle = res.take(shuffle)?;
     let queue = res.take(queue)?;
     let playback_state = res.take(playback_state)?;
@@ -78,12 +81,13 @@ pub async fn status(
         clippy::cast_sign_loss,
         reason = "Volume should never be negative, and is clamped"
     )]
-    let volume_percent = ((volume * 100.0) as u32).clamp(0, 100);
+    let volume_percent = ((volume * 100.0).round() as u32).clamp(0, 100);
 
-    let (repeat, single) = match loop_mode {
-        hsm_ipc::LoopMode::Off => (false, false),
-        hsm_ipc::LoopMode::Track => (true, true),
-        hsm_ipc::LoopMode::Queue => (true, false),
+    let repeat = loop_mode != hsm_ipc::LoopMode::Off;
+    let single = match single_mode {
+        hsm_ipc::SingleMode::Off => OneshotMode::Off,
+        hsm_ipc::SingleMode::On => OneshotMode::On,
+        hsm_ipc::SingleMode::Once => OneshotMode::Oneshot,
     };
 
     let state = match playback_state {
@@ -96,7 +100,7 @@ pub async fn status(
     writeln!(ctx.writer, "volume: {volume_percent}")?;
     writeln!(ctx.writer, "repeat: {}", u8::from(repeat))?;
     writeln!(ctx.writer, "random: {}", u8::from(shuffle))?;
-    writeln!(ctx.writer, "single: {}", u8::from(single))?;
+    writeln!(ctx.writer, "single: {single}")?;
     writeln!(ctx.writer, "consume: 0")?;
     writeln!(ctx.writer, "playlist: {}", ctx.session.playlist_version())?;
     writeln!(ctx.writer, "playlistlength: {}", queue.len())?;
@@ -108,17 +112,14 @@ pub async fn status(
         writeln!(ctx.writer, "song: {position}")?;
         writeln!(ctx.writer, "songid: {}", current.id)?;
 
-        let next_idx = match (repeat, single) {
-            (true, true) => Some(position),
-            (true, false) => {
-                if position + 1 < queue.len() {
-                    Some(position + 1)
-                } else {
-                    Some(0)
-                }
+        let next_idx = match (loop_mode, single_mode) {
+            // Playback will stop after current if in single mode
+            (_, hsm_ipc::SingleMode::On | hsm_ipc::SingleMode::Once) => None,
+            (hsm_ipc::LoopMode::Off, hsm_ipc::SingleMode::Off) => Some(position + 1),
+            (hsm_ipc::LoopMode::Track, hsm_ipc::SingleMode::Off) => Some(position),
+            (hsm_ipc::LoopMode::Queue, hsm_ipc::SingleMode::Off) => {
+                Some((position + 1) % queue.len())
             }
-            (false, true) => None,
-            (false, false) => Some(position + 1),
         };
 
         if let Some(next_idx) = next_idx
