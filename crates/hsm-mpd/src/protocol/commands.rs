@@ -249,6 +249,7 @@ async fn handle_single_command<L: MpdListener, S: SessionBuilder>(
         status::clearerror,
         status::currentsong,
         status::status,
+        status::stats,
     };
 
     match res {

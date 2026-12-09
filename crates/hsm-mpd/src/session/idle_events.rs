@@ -1,8 +1,16 @@
+use std::{
+    sync::{Arc, atomic::Ordering},
+    time::{SystemTime, UNIX_EPOCH},
+};
+
 use hsm_ipc::client::nonblocking::EventStream;
 use log::warn;
 use smol::io::{AsyncBufRead, AsyncWrite};
 
-use crate::{protocol::IdleSubsystem, session::SessionError};
+use crate::{
+    protocol::IdleSubsystem,
+    session::{SessionError, SharedSessionState},
+};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SubsystemMask(u16);
@@ -122,20 +130,38 @@ impl SubsystemVersions {
 pub struct IdleEventListener<R, W> {
     connection: EventStream<R, W>,
     notify_tx: async_watch::Sender<SubsystemVersions>,
+    shared_state: Arc<SharedSessionState>,
 }
 
 impl<R, W> IdleEventListener<R, W> {
     pub(super) fn new(
         connection: EventStream<R, W>,
         notify_tx: async_watch::Sender<SubsystemVersions>,
+        shared_state: Arc<SharedSessionState>,
     ) -> Self {
         Self {
             connection,
             notify_tx,
+            shared_state,
         }
     }
 
     fn on_event(&self, event: hsm_ipc::Event) {
+        if matches!(
+            event,
+            hsm_ipc::Event::Database(
+                hsm_ipc::DatabaseEvent::DatabaseSaved | hsm_ipc::DatabaseEvent::UpdateFinished(_)
+            )
+        ) {
+            let now_secs = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs();
+            self.shared_state
+                .last_db_update
+                .store(now_secs, Ordering::Release);
+        }
+
         let subsystem = match event {
             hsm_ipc::Event::Controls(controls_event) => match controls_event {
                 hsm_ipc::ControlsEvent::LoopMode(_) | hsm_ipc::ControlsEvent::Shuffle(_) => {

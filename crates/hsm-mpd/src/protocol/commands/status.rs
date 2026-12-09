@@ -1,6 +1,10 @@
-use std::io::Write as _;
+use std::{collections::HashMap, io::Write as _};
 
-use hsm_ipc::{PlaybackState, client::BatchRequestBuilder, requests};
+use hsm_ipc::{
+    AlbumOrTrackGroupFilterKey, AlbumOrTrackGroupSearchQuery, ArtistFilterKey, ArtistSearchQuery,
+    PlaybackState, SongOrTrackFilterKey, SongOrTrackSearchQuery, client::BatchRequestBuilder,
+    requests,
+};
 
 use crate::{
     protocol::{
@@ -147,6 +151,46 @@ pub async fn status(
     if let Some(error) = ctx.session.current_error() {
         writeln!(ctx.writer, "error: {error}")?;
     }
+
+    Ok(())
+}
+
+pub async fn stats(
+    mut ctx: CommandContext<'_, impl SessionBuilder>,
+) -> Result<(), CommandDispatchError> {
+    let _ = ctx.args.fixed_params::<0>()?;
+
+    let mut batch = BatchRequestBuilder::new();
+    let artists = batch.push(requests::SearchArtists(ArtistSearchQuery {
+        filters: HashMap::from([(ArtistFilterKey::Provider, String::new())]),
+        limit: Some(0),
+        ..Default::default()
+    }));
+    let albums = batch.push(requests::SearchAlbumsOrTrackGroups(
+        AlbumOrTrackGroupSearchQuery {
+            filters: HashMap::from([(AlbumOrTrackGroupFilterKey::Provider, String::new())]),
+            limit: Some(0),
+            ..Default::default()
+        },
+    ));
+    let songs = batch.push(requests::SearchSongsOrTracks(SongOrTrackSearchQuery {
+        filters: HashMap::from([(SongOrTrackFilterKey::Provider, String::new())]),
+        limit: Some(0),
+        ..Default::default()
+    }));
+
+    let mut res = ctx.session.send(batch.parallel()).await?;
+    let artists = res.take(artists)?;
+    let albums = res.take(albums)?;
+    let songs = res.take(songs)?;
+
+    writeln!(ctx.writer, "artists: {}", artists.total_count)?;
+    writeln!(ctx.writer, "albums: {}", albums.total_count)?;
+    writeln!(ctx.writer, "songs: {}", songs.total_count)?;
+    writeln!(ctx.writer, "db_playtime: 0")?;
+    writeln!(ctx.writer, "uptime: {}", ctx.session.uptime().as_secs())?;
+    writeln!(ctx.writer, "db_update: {}", ctx.session.last_db_update())?;
+    writeln!(ctx.writer, "playtime: 0")?;
 
     Ok(())
 }

@@ -1,10 +1,15 @@
+use std::{
+    sync::{Arc, atomic::Ordering},
+    time::Duration,
+};
+
 use hsm_ipc::client::nonblocking::Client;
 use smol::io::{AsyncBufRead, AsyncWrite};
 
 use crate::{
     protocol::IdleSubsystem,
     session::{
-        SessionError,
+        SessionError, SharedSessionState,
         idle_events::{SubsystemMask, SubsystemVersions},
     },
 };
@@ -13,19 +18,20 @@ pub struct ClientSession<R, W> {
     connection: Client<R, W>,
     notify_rx: async_watch::Receiver<SubsystemVersions>,
     last_subsystem_versions: SubsystemVersions,
-    current_error_message: String,
+    shared_state: Arc<SharedSessionState>,
 }
 
 impl<R, W> ClientSession<R, W> {
     pub(super) fn subscribe_new(
         connection: Client<R, W>,
         notify_tx: &async_watch::Sender<SubsystemVersions>,
+        shared_state: Arc<SharedSessionState>,
     ) -> Self {
         Self {
             connection,
             notify_rx: notify_tx.subscribe(),
             last_subsystem_versions: notify_tx.borrow().clone(),
-            current_error_message: String::new(),
+            shared_state,
         }
     }
 
@@ -34,15 +40,40 @@ impl<R, W> ClientSession<R, W> {
     }
 
     pub fn clear_error(&mut self) {
-        self.current_error_message.clear();
+        {
+            if self
+                .shared_state
+                .current_error_message
+                .read()
+                .unwrap()
+                .is_empty()
+            {
+                return;
+            }
+        }
+
+        self.shared_state
+            .current_error_message
+            .write()
+            .unwrap()
+            .clear();
     }
 
-    pub fn current_error(&self) -> Option<&str> {
-        if self.current_error_message.is_empty() {
+    pub fn current_error(&self) -> Option<String> {
+        let message = self.shared_state.current_error_message.read().unwrap();
+        if message.is_empty() {
             return None;
         }
 
-        Some(&self.current_error_message)
+        Some(message.clone())
+    }
+
+    pub fn uptime(&self) -> Duration {
+        self.shared_state.started_at.elapsed()
+    }
+
+    pub fn last_db_update(&self) -> u64 {
+        self.shared_state.last_db_update.load(Ordering::Acquire)
     }
 }
 
