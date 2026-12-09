@@ -111,7 +111,7 @@ impl RootInterface for MprisImpl {
 
 impl PlayerInterface for MprisImpl {
     async fn next(&self) -> fdo::Result<()> {
-        self.handle.player.go_to_next_track().await?;
+        self.handle.player.go_to_next_track().await;
         Ok(())
     }
 
@@ -191,7 +191,8 @@ impl PlayerInterface for MprisImpl {
     async fn set_loop_status(&self, loop_status: mpris_server::LoopStatus) -> zbus::Result<()> {
         self.handle
             .player
-            .set_loop_mode(from_loop_status(loop_status));
+            .set_loop_mode(from_loop_status(loop_status))
+            .await;
         Ok(())
     }
 

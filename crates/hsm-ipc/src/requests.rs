@@ -5,8 +5,8 @@ use crate::{
     AlbumSummary, ArtistDetails, ArtistId, ArtistSearchQuery, ArtistSummary, GeneralSearchQuery,
     InsertItem, InsertItemSearchQuery, InsertItemSummary, InsertPosition, JobId, LoopMode,
     PlaybackState, PlaylistDetails, PlaylistId, PlaylistSearchQuery, PlaylistSummary, ProviderId,
-    QueuedTrack, QueuedTrackId, SearchPage, SearchResult, SeekOffset, SongDetails, SongId,
-    SongOrTrack, SongOrTrackSearchQuery, SongSearchQuery, SongSummary, TrackDetails,
+    QueuedTrack, QueuedTrackId, SearchPage, SearchResult, SeekOffset, SingleMode, SongDetails,
+    SongId, SongOrTrack, SongOrTrackSearchQuery, SongSearchQuery, SongSummary, TrackDetails,
     TrackGroupDetails, TrackGroupId, TrackGroupSearchQuery, TrackGroupSummary, TrackId,
     TrackSearchQuery, TrackSummary, Version, define_requests,
 };
@@ -34,7 +34,7 @@ define_requests! {
     /// Returns true if the track exists and was skipped to.
     GoToTrack(QueuedTrackId) -> bool;
     /// Skip to the specified index if it exists.
-    /// Returns true if a song at the index exists and was skipped to.
+    /// Returns true if a track at the index exists and was skipped to.
     GoToQueueIndex(usize) -> bool;
 
     GoToNextTrack() -> ();
@@ -42,6 +42,9 @@ define_requests! {
 
     GetLoopMode() -> LoopMode;
     SetLoopMode(LoopMode) -> ();
+
+    GetSingleMode() -> SingleMode;
+    SetSingleMode(SingleMode) -> ();
 
     GetShuffle() -> bool;
     SetShuffle(bool) -> ();

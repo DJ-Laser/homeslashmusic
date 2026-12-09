@@ -8,8 +8,8 @@ use futures_concurrency::concurrent_stream::{ConcurrentStream as _, IntoConcurre
 use hsm_ipc::{
     AlbumDetails, AlbumOrTrackGroup, AlbumSummary, ArtistDetails, ArtistSummary, InsertItemSummary,
     JobId, LoopMode, PlaybackState, PlaylistDetails, PlaylistSummary, ProviderId, QueuedTrack,
-    QueuedTrackId, SearchPage, SearchResult, SeekPosition, SongDetails, SongOrTrack, SongSummary,
-    TrackDetails, TrackGroupDetails, TrackGroupSummary, TrackSummary, requests,
+    QueuedTrackId, SearchPage, SearchResult, SeekPosition, SingleMode, SongDetails, SongOrTrack,
+    SongSummary, TrackDetails, TrackGroupDetails, TrackGroupSummary, TrackSummary, requests,
     server::RequestHandler,
 };
 use log::{error, info, warn};
@@ -213,7 +213,7 @@ impl RequestHandler for AppHandle {
         &self,
         _request: requests::GoToNextTrack,
     ) -> Result<(), hsm_ipc::ProtocolError> {
-        self.player.go_to_next_track().await?;
+        self.player.go_to_next_track().await;
         Ok(())
     }
 
@@ -236,7 +236,22 @@ impl RequestHandler for AppHandle {
         &self,
         requests::SetLoopMode(loop_mode): requests::SetLoopMode,
     ) -> Result<(), hsm_ipc::ProtocolError> {
-        self.player.set_loop_mode(loop_mode);
+        self.player.set_loop_mode(loop_mode).await;
+        Ok(())
+    }
+
+    async fn handle_get_single_mode(
+        &self,
+        _request: requests::GetSingleMode,
+    ) -> Result<SingleMode, hsm_ipc::ProtocolError> {
+        Ok(self.player.single_mode())
+    }
+
+    async fn handle_set_single_mode(
+        &self,
+        requests::SetSingleMode(single_mode): requests::SetSingleMode,
+    ) -> Result<(), hsm_ipc::ProtocolError> {
+        self.player.set_single_mode(single_mode).await;
         Ok(())
     }
 

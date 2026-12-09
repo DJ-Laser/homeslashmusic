@@ -78,9 +78,9 @@ pub fn handle_command(client: &mut IpcClient, command: Command) -> Result<(), cr
             } else {
                 let loop_mode = client.send(requests::GetLoopMode)?;
                 match loop_mode {
-                    LoopMode::None => println!("Loop: none"),
+                    LoopMode::Off => println!("Loop: none"),
                     LoopMode::Track => println!("Loop: track"),
-                    LoopMode::Playlist => println!("Loop: playlist"),
+                    LoopMode::Queue => println!("Loop: playlist"),
                 }
             }
         }

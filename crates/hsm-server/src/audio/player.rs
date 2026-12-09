@@ -9,7 +9,7 @@ use std::{
 use float_cmp::approx_eq;
 use hsm_ipc::{
     ControlsEvent, Event, InsertPosition, LoopMode, PlaybackEvent, PlaybackState, QueuedTrack,
-    QueuedTrackId, SeekOffset, SeekPosition,
+    QueuedTrackId, SeekOffset, SeekPosition, SingleMode,
 };
 use log::error;
 use rodio::mixer::Mixer;
@@ -125,16 +125,21 @@ impl Player {
         ));
     }
 
-    fn clear_source_queue(&self) {
-        let mut source_queue = self.source_queue.lock();
-
-        if source_queue.is_playing() {
-            source_queue.invalidate();
-            self.controls.skip_one();
-        }
+    fn is_stopped(&self) -> bool {
+        matches!(self.playback_state(), PlaybackState::Stopped)
     }
 
-    pub fn calculate_gain_factors(&self, replay_gain: &ReplayGain) -> (f32, f32) {
+    fn set_playback_state(&self, new_state: PlaybackState) -> PlaybackState {
+        let prev_state = self.controls.set_playback_state(new_state);
+
+        if prev_state != new_state {
+            self.emit_playback(PlaybackEvent::PlaybackState(new_state));
+        }
+
+        prev_state
+    }
+
+    fn calculate_gain_factors(&self, replay_gain: &ReplayGain) -> (f32, f32) {
         let Some(ref config) = self.config.read().unwrap().replay_gain else {
             return (1.0, f32::INFINITY);
         };
@@ -170,6 +175,20 @@ impl Player {
         (factor, max_factor)
     }
 
+    fn refresh_replay_gain(&self) {
+        self.tracks
+            .update_gain_factors(|replay_gain| self.calculate_gain_factors(replay_gain));
+    }
+
+    fn clear_source_queue(&self) {
+        let mut source_queue = self.source_queue.lock();
+
+        if source_queue.is_playing() {
+            source_queue.invalidate();
+            self.controls.skip_one();
+        }
+    }
+
     /// If `wait_for_empty_queue` is true, this function will loop until the queue become open for replacement
     /// If it is not ensured that the queue is empty beforehand it can cause an infinite loop and lockup.
     async fn queue_track(&self, track: QueueTrackData, wait_for_empty_queue: bool) {
@@ -201,17 +220,31 @@ impl Player {
         }
     }
 
-    /// Returns true if there was a current track to queue.
-    ///
+    async fn queue_next_track(&self) {
+        let current_track_index = self.current_track_index.load(Ordering::Acquire);
+        let loop_next = match self.loop_mode() {
+            LoopMode::Off => current_track_index + 1 < self.tracks.len(),
+            LoopMode::Queue => true,
+            LoopMode::Track => false,
+        };
+
+        if !loop_next || self.single_mode() != SingleMode::Off {
+            self.source_queue.lock().invalidate();
+            return;
+        }
+
+        if let Some(next_track) = self.tracks.get_queue_next_track(current_track_index) {
+            self.queue_track(next_track, false).await;
+        }
+    }
+
     /// If `use_queued` is true this function will use the source waiting in queue instead of reloading the current track.
     /// Because this function queues the next track, `use_queued` should only be true if the `current_track_index` is exactly one more.
     /// than the last call to `queue_current_track`.
-    async fn queue_current_track(&self, use_queued: bool) -> bool {
-        let Some((current_track, next_track)) = self
-            .tracks
-            .get_tracks_to_queue(self.current_track_index.load(Ordering::Acquire))
-        else {
-            return false;
+    async fn queue_current_track(&self, use_queued: bool) {
+        let current_track_index = self.current_track_index.load(Ordering::Acquire);
+        let Some(current_track) = self.tracks.get_queue_track(current_track_index) else {
+            return;
         };
 
         let load_necessary = {
@@ -246,37 +279,91 @@ impl Player {
             self.queue_track(current_track, true).await;
         }
 
-        if let Some(next_track) = next_track {
-            self.queue_track(next_track, false).await;
+        self.queue_next_track().await;
+    }
+
+    async fn stop_or_wrap_track(&self, reverse: bool) {
+        let should_loop = self.controls.loop_mode() != LoopMode::Off;
+
+        // Don't skip to end if loop is off
+        let new_index = if should_loop && reverse {
+            self.tracks.len() - 1
+        } else {
+            0
+        };
+
+        self.current_track_index.store(new_index, Ordering::Release);
+
+        if should_loop {
+            if !self.is_stopped() {
+                self.queue_current_track(false).await;
+            }
+        } else {
+            self.stop();
+        }
+    }
+
+    /// Stop or queue the next track based on the current loop mode.
+    async fn advance_track(&self) {
+        match self.single_mode() {
+            SingleMode::Once => {
+                self.set_single_mode(SingleMode::Off).await;
+                self.stop();
+            }
+            SingleMode::On => self.stop(),
+            SingleMode::Off => (),
         }
 
-        true
+        if self.loop_mode() != LoopMode::Track {
+            self.go_to_next_track().await;
+        }
+    }
+}
+
+impl Player {
+    pub async fn run(&self) -> Result<(), PlayerError> {
+        loop {
+            let event = self
+                .source_rx
+                .recv()
+                .await
+                .expect("Source channel should never close");
+
+            if event.indicates_end() && !matches!(event, SourceEvent::Skipped) {
+                self.advance_track().await;
+            }
+
+            match event {
+                SourceEvent::LoopError(error) => error!("Error looping source: {error}"),
+                SourceEvent::Seek(position) => self.emit_playback(PlaybackEvent::Seek(position)),
+                _ => (),
+            }
+        }
+    }
+
+    pub fn reload_config(&self, new_config: PlayerConfig) {
+        let mut old_config = self.config.write().unwrap();
+
+        let replay_gain_changed = old_config.replay_gain != new_config.replay_gain;
+        *old_config = new_config;
+        drop(old_config);
+
+        if replay_gain_changed {
+            self.refresh_replay_gain();
+        }
     }
 
     pub fn playback_state(&self) -> PlaybackState {
         self.controls.playback_state()
     }
 
-    fn is_stopped(&self) -> bool {
-        matches!(self.playback_state(), PlaybackState::Stopped)
-    }
-
-    fn set_playback_state(&self, new_state: PlaybackState) -> PlaybackState {
-        let prev_state = self.controls.set_playback_state(new_state);
-
-        if prev_state != new_state {
-            self.emit_playback(PlaybackEvent::PlaybackState(new_state));
-        }
-
-        prev_state
-    }
-
     pub async fn play(&self) {
         if self.is_stopped() {
-            let had_tracks = self.queue_current_track(false).await;
-            if !had_tracks {
+            if self.tracks.is_empty() {
                 return;
             }
+
+            self.queue_current_track(false).await;
         }
 
         self.set_playback_state(PlaybackState::Playing);
@@ -322,12 +409,11 @@ impl Player {
 
         self.current_track_index
             .store(track_index, Ordering::Release);
+        self.emit_current_track_at_start();
 
         if !self.is_stopped() {
             self.queue_current_track(false).await;
         }
-
-        self.emit_current_track_at_start();
 
         true
     }
@@ -337,50 +423,26 @@ impl Player {
             return false;
         }
 
+        self.current_track_index.store(index, Ordering::Release);
+        self.emit_current_track_at_start();
+
         if !self.is_stopped() {
-            self.queue_current_track(true).await;
+            self.queue_current_track(false).await;
         }
 
         true
     }
 
-    async fn stop_or_wrap_track(&self, reverse: bool) {
-        let should_loop = !matches!(self.controls.loop_mode(), LoopMode::None);
-
-        // Don't skip to end if loop is off
-        let new_index = if should_loop && reverse {
-            self.tracks.len() - 1
-        } else {
-            0
-        };
-
-        self.current_track_index.store(new_index, Ordering::Release);
-
-        if should_loop {
-            if !self.is_stopped() {
-                self.queue_current_track(false).await;
-            }
-        } else {
-            self.stop();
-        }
-    }
-
-    pub async fn go_to_next_track(&self) -> Result<(), PlayerError> {
+    pub async fn go_to_next_track(&self) {
         let new_index = 1 + self.current_track_index.fetch_add(1, Ordering::Release);
 
-        if self.is_stopped() {
-            if new_index >= self.tracks.len() {
-                self.stop_or_wrap_track(false).await;
-            }
-
-            return Ok(());
-        }
-
-        if !self.queue_current_track(true).await {
+        if new_index >= self.tracks.len() {
             self.stop_or_wrap_track(false).await;
+        } else if !self.is_stopped() {
+            self.queue_current_track(true).await;
         }
 
-        Ok(())
+        self.emit_current_track_at_start();
     }
 
     pub async fn go_to_previous_track(&self) -> Result<(), PlayerError> {
@@ -401,6 +463,8 @@ impl Player {
                     self.queue_current_track(false).await;
                 }
             }
+
+            self.emit_current_track_at_start();
 
             Ok(())
         }
@@ -424,12 +488,7 @@ impl Player {
             self.emit(hsm_ipc::Event::QueueModified);
 
             if !self.is_stopped() {
-                let current_track_index = self.current_track_index.load(Ordering::Acquire);
-                if let Some((_, Some(next_track))) =
-                    self.tracks.get_tracks_to_queue(current_track_index)
-                {
-                    self.queue_track(next_track, true).await;
-                }
+                self.queue_next_track().await;
             }
         }
     }
@@ -438,11 +497,31 @@ impl Player {
         self.controls.loop_mode()
     }
 
-    pub fn set_loop_mode(&self, loop_mode: LoopMode) {
+    pub async fn set_loop_mode(&self, loop_mode: LoopMode) {
         let prev_mode = self.controls.set_loop_mode(loop_mode);
 
         if loop_mode != prev_mode {
+            if !self.is_stopped() {
+                self.queue_next_track().await;
+            }
+
             self.emit_controls(ControlsEvent::LoopMode(loop_mode));
+        }
+    }
+
+    pub fn single_mode(&self) -> SingleMode {
+        self.controls.single_mode()
+    }
+
+    pub async fn set_single_mode(&self, single_mode: SingleMode) {
+        let prev_mode = self.controls.set_single_mode(single_mode);
+
+        if single_mode != prev_mode {
+            if !self.is_stopped() {
+                self.queue_next_track().await;
+            }
+
+            self.emit_controls(ControlsEvent::SingleMode(single_mode));
         }
     }
 
@@ -545,48 +624,10 @@ impl Player {
             }
 
             self.emit_current_track_at_start();
+        } else if !self.is_stopped() {
+            self.queue_current_track(true).await;
         }
 
         Ok(first_id)
-    }
-
-    pub async fn run(&self) -> Result<(), PlayerError> {
-        loop {
-            let event = self
-                .source_rx
-                .recv()
-                .await
-                .expect("Source channel should never close");
-
-            if event.indicates_end()
-                && !matches!(event, SourceEvent::Skipped)
-                && let Err(error) = self.go_to_next_track().await
-            {
-                error!("{error}");
-            }
-
-            match event {
-                SourceEvent::LoopError(error) => error!("Error looping source: {error}"),
-                SourceEvent::Seek(position) => self.emit_playback(PlaybackEvent::Seek(position)),
-                _ => (),
-            }
-        }
-    }
-
-    pub fn reload_config(&self, new_config: PlayerConfig) {
-        let mut old_config = self.config.write().unwrap();
-
-        let replay_gain_changed = old_config.replay_gain != new_config.replay_gain;
-        *old_config = new_config;
-        drop(old_config);
-
-        if replay_gain_changed {
-            self.refresh_replay_gain();
-        }
-    }
-
-    fn refresh_replay_gain(&self) {
-        self.tracks
-            .update_gain_factors(|replay_gain| self.calculate_gain_factors(replay_gain));
     }
 }

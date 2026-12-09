@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use crate::{JobId, LoopMode, PlaybackState, QueuedTrack};
+use crate::{JobId, LoopMode, PlaybackState, QueuedTrack, SingleMode};
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[non_exhaustive]
@@ -22,6 +22,7 @@ pub enum PlaybackEvent {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub enum ControlsEvent {
     LoopMode(LoopMode),
+    SingleMode(SingleMode),
     Shuffle(bool),
     Volume(f32),
 }

@@ -18,17 +18,17 @@ pub fn as_playback_status(playback_state: PlaybackState) -> mpris_server::Playba
 
 pub fn as_loop_status(loop_mode: LoopMode) -> mpris_server::LoopStatus {
     match loop_mode {
-        LoopMode::None => mpris_server::LoopStatus::None,
+        LoopMode::Off => mpris_server::LoopStatus::None,
         LoopMode::Track => mpris_server::LoopStatus::Track,
-        LoopMode::Playlist => mpris_server::LoopStatus::Playlist,
+        LoopMode::Queue => mpris_server::LoopStatus::Playlist,
     }
 }
 
 pub fn from_loop_status(loop_status: mpris_server::LoopStatus) -> LoopMode {
     match loop_status {
-        mpris_server::LoopStatus::None => LoopMode::None,
+        mpris_server::LoopStatus::None => LoopMode::Off,
         mpris_server::LoopStatus::Track => LoopMode::Track,
-        mpris_server::LoopStatus::Playlist => LoopMode::Playlist,
+        mpris_server::LoopStatus::Playlist => LoopMode::Queue,
     }
 }
 

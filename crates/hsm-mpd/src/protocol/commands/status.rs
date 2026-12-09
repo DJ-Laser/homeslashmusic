@@ -81,9 +81,9 @@ pub async fn status(
     let volume_percent = ((volume * 100.0) as u32).clamp(0, 100);
 
     let (repeat, single) = match loop_mode {
-        hsm_ipc::LoopMode::None => (false, false),
+        hsm_ipc::LoopMode::Off => (false, false),
         hsm_ipc::LoopMode::Track => (true, true),
-        hsm_ipc::LoopMode::Playlist => (true, false),
+        hsm_ipc::LoopMode::Queue => (true, false),
     };
 
     let state = match playback_state {

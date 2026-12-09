@@ -1,29 +1,8 @@
-use std::{fmt::Display, time::Duration};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Version {
-    pub(crate) major: usize,
-    pub(crate) minor: usize,
-    pub(crate) patch: usize,
-    pub(crate) commit: Box<str>,
-}
-
-impl Display for Version {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let Self {
-            major,
-            minor,
-            patch,
-            commit,
-        } = self;
-
-        write!(f, "{major}.{minor:0>2}.{patch} ({commit})")
-    }
-}
-
-#[repr(usize)]
+#[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PlaybackState {
     Playing,
@@ -31,12 +10,26 @@ pub enum PlaybackState {
     Stopped,
 }
 
-#[repr(usize)]
+#[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LoopMode {
-    None,
+    /// Stop when reaching the end of the queue.
+    Off,
+    /// Begin playing the first track when reaching the end of the queue.
+    Queue,
+    /// Restart the current track when reaching the end of the queue.
     Track,
-    Playlist,
+}
+
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SingleMode {
+    /// Progress therough the queue normally.
+    Off,
+    /// Stop the player when a track finishes.
+    On,
+    /// Stop the player when the current track finishes, the set the single mode to Off.
+    Once,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

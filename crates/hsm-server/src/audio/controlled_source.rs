@@ -6,7 +6,7 @@ use std::{
     time::Duration,
 };
 
-use hsm_ipc::{LoopMode, PlaybackState, SeekPosition};
+use hsm_ipc::{LoopMode, PlaybackState, SeekPosition, SingleMode};
 use rodio::{
     Source,
     source::{Amplify, Pausable, SeekError as RodioSeekError, TrackPosition},
@@ -34,17 +34,33 @@ const fn decode_playback_state(val: u8) -> PlaybackState {
 
 const fn encode_loop_mode(loop_mode: LoopMode) -> u8 {
     match loop_mode {
-        LoopMode::None => 0,
-        LoopMode::Track => 1,
-        LoopMode::Playlist => 2,
+        LoopMode::Off => 0,
+        LoopMode::Queue => 1,
+        LoopMode::Track => 2,
     }
 }
 
 const fn decode_loop_mode(val: u8) -> LoopMode {
     match val {
-        0 => LoopMode::None,
-        1 => LoopMode::Track,
-        _ => LoopMode::Playlist,
+        0 => LoopMode::Off,
+        1 => LoopMode::Queue,
+        _ => LoopMode::Track,
+    }
+}
+
+const fn encode_single_mode(single_mode: SingleMode) -> u8 {
+    match single_mode {
+        SingleMode::Off => 0,
+        SingleMode::On => 1,
+        SingleMode::Once => 2,
+    }
+}
+
+const fn decode_single_mode(val: u8) -> SingleMode {
+    match val {
+        0 => SingleMode::Off,
+        1 => SingleMode::On,
+        _ => SingleMode::Once,
     }
 }
 
@@ -54,6 +70,7 @@ type SeekRequest = (SeekPosition, async_oneshot::Sender<SeekResult>);
 pub struct Controls {
     pub playback_state: AtomicU8,
     pub loop_mode: AtomicU8,
+    pub single_mode: AtomicU8,
     pub volume: AtomicU32,
     pub to_skip: AtomicUsize,
     pub position_nanos: AtomicU64,
@@ -64,7 +81,8 @@ impl Controls {
     pub fn new() -> Self {
         Self {
             playback_state: AtomicU8::new(encode_playback_state(PlaybackState::Stopped)),
-            loop_mode: AtomicU8::new(encode_loop_mode(LoopMode::None)),
+            loop_mode: AtomicU8::new(encode_loop_mode(LoopMode::Off)),
+            single_mode: AtomicU8::new(encode_single_mode(SingleMode::Off)),
             to_skip: AtomicUsize::new(0),
             volume: AtomicU32::new(1.0_f32.to_bits()),
             position_nanos: AtomicU64::new(0),
@@ -91,6 +109,17 @@ impl Controls {
         decode_loop_mode(
             self.loop_mode
                 .swap(encode_loop_mode(loop_mode), Ordering::AcqRel),
+        )
+    }
+
+    pub fn single_mode(&self) -> SingleMode {
+        decode_single_mode(self.single_mode.load(Ordering::Acquire))
+    }
+
+    pub fn set_single_mode(&self, single_mode: SingleMode) -> SingleMode {
+        decode_single_mode(
+            self.single_mode
+                .swap(encode_single_mode(single_mode), Ordering::AcqRel),
         )
     }
 
@@ -177,7 +206,6 @@ pub enum SourceEvent {
     LoopError(RodioSeekError),
     Finished,
     Skipped,
-    Looped,
 }
 
 impl SourceEvent {
@@ -199,7 +227,7 @@ struct ControlledSource<I> {
     gain_factors: Arc<TrackGainFactors>,
 
     should_skip: bool,
-    cached_loop_mode: LoopMode,
+    should_loop: bool,
     ended: bool,
 }
 
@@ -220,7 +248,7 @@ where
             gain_factors,
 
             should_skip: false,
-            cached_loop_mode: LoopMode::None,
+            should_loop: false,
             ended: false,
         }
     }
@@ -228,7 +256,9 @@ where
     fn update_control_state(&mut self) {
         let controls = &self.controls;
 
-        self.cached_loop_mode = controls.loop_mode();
+        self.should_loop =
+            controls.loop_mode() == LoopMode::Track && controls.single_mode() == SingleMode::Off;
+
         if controls.consume_skip() {
             self.should_skip = true;
             return;
@@ -291,7 +321,7 @@ where
             return Some(value);
         }
 
-        let sample = if matches!(self.cached_loop_mode, LoopMode::Track) {
+        let sample = if self.should_loop {
             if let Err(error) = self.input.try_seek(Duration::ZERO) {
                 _ = self.source_tx.try_send(SourceEvent::LoopError(error));
                 self.ended = true;
@@ -299,7 +329,7 @@ where
                 return None;
             }
 
-            _ = self.source_tx.try_send(SourceEvent::Looped);
+            _ = self.source_tx.try_send(SourceEvent::Seek(Duration::ZERO));
             self.input.next()
         } else {
             None

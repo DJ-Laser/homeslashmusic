@@ -164,9 +164,9 @@ impl<R, W> IdleEventListener<R, W> {
 
         let subsystem = match event {
             hsm_ipc::Event::Controls(controls_event) => match controls_event {
-                hsm_ipc::ControlsEvent::LoopMode(_) | hsm_ipc::ControlsEvent::Shuffle(_) => {
-                    IdleSubsystem::Options
-                }
+                hsm_ipc::ControlsEvent::LoopMode(_)
+                | hsm_ipc::ControlsEvent::Shuffle(_)
+                | hsm_ipc::ControlsEvent::SingleMode(_) => IdleSubsystem::Options,
                 hsm_ipc::ControlsEvent::Volume(_) => IdleSubsystem::Mixer,
             },
 

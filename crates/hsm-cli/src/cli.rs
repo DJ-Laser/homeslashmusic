@@ -107,9 +107,9 @@ pub enum LoopMode {
 impl From<LoopMode> for hsm_ipc::LoopMode {
     fn from(val: LoopMode) -> Self {
         match val {
-            LoopMode::Off => hsm_ipc::LoopMode::None,
+            LoopMode::Off => hsm_ipc::LoopMode::Off,
             LoopMode::Track => hsm_ipc::LoopMode::Track,
-            LoopMode::Playlist => hsm_ipc::LoopMode::Playlist,
+            LoopMode::Playlist => hsm_ipc::LoopMode::Queue,
         }
     }
 }

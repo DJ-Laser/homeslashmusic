@@ -189,6 +189,13 @@ impl TrackListInner {
         self.shuffled_track_indicies
             .extend(0..self.track_list.len());
     }
+
+    fn get(&self, index: usize) -> Option<&PlayerTrackData> {
+        self.assert_track_len_match();
+
+        self.track_list
+            .get(*self.shuffled_track_indicies.get(index)?)
+    }
 }
 
 impl Index<usize> for TrackListInner {
@@ -224,56 +231,35 @@ impl TrackList {
         self.len.load(Ordering::Acquire)
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
     pub fn get_track_index(&self, track_id: QueuedTrackId) -> Option<usize> {
         let inner = self.inner.lock().unwrap();
         (0..inner.len()).find(|&index| inner[index].id == track_id)
     }
 
     pub fn get_track_id_at(&self, index: usize) -> Option<QueuedTrackId> {
-        let num_tracks = self.len.load(Ordering::Acquire);
-
-        if index >= num_tracks {
-            return None;
-        }
-
         let inner = self.inner.lock().unwrap();
-        Some(inner[index].id)
+        inner.get(index).map(|track| track.id)
     }
 
     pub fn get_track_at(&self, index: usize) -> Option<QueuedTrack> {
-        let num_tracks = self.len.load(Ordering::Acquire);
-
-        if index >= num_tracks {
-            return None;
-        }
-
         let inner = self.inner.lock().unwrap();
-        Some((&inner[index]).into())
+        inner.get(index).map(Into::into)
     }
 
-    /// Returns `None` if the track list length is zero.
-    pub fn get_tracks_to_queue(
-        &self,
-        index: usize,
-    ) -> Option<(QueueTrackData, Option<QueueTrackData>)> {
-        let num_tracks = self.len.load(Ordering::Acquire);
-
-        if index >= num_tracks {
-            return None;
-        }
-
+    pub fn get_queue_track(&self, index: usize) -> Option<QueueTrackData> {
         let inner = self.inner.lock().unwrap();
 
-        let current_track = inner[index].clone_queue_data();
+        inner.get(index).map(PlayerTrackData::clone_queue_data)
+    }
 
-        let is_last_track = index == num_tracks - 1;
-        let next_track = if is_last_track {
-            None
-        } else {
-            Some(inner[index + 1].clone_queue_data())
-        };
+    pub fn get_queue_next_track(&self, index: usize) -> Option<QueueTrackData> {
+        let inner = self.inner.lock().unwrap();
 
-        Some((current_track, next_track))
+        (index < inner.len()).then(|| inner[(index + 1) % inner.len()].clone_queue_data())
     }
 
     pub fn shuffle_enabled(&self) -> bool {
