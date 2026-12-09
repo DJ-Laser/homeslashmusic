@@ -30,12 +30,12 @@ define_requests! {
     /// Get only the queued track id for the current track.
     GetCurrentQueuedTrackId() -> Option<QueuedTrackId>;
 
-    /// Skip to the specified track if it exists.
-    /// Returns true if the track exists and was skipped to.
-    GoToTrack(QueuedTrackId) -> bool;
-    /// Skip to the specified index if it exists.
-    /// Returns true if a track at the index exists and was skipped to.
-    GoToQueueIndex(usize) -> bool;
+    /// Skip to the specified track.
+    /// A missing id will cause an error and abort any sequential batches.
+    GoToTrack(QueuedTrackId) -> ();
+    /// Skip to the specified index.
+    /// A missing index will cause an error and abort any sequential batches.
+    GoToQueueIndex(usize) -> ();
 
     GoToNextTrack() -> ();
     GoToPreviousTrack() -> ();

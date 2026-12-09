@@ -15,7 +15,7 @@ use crate::{
 pub async fn consume(
     mut ctx: CommandContext<'_, impl SessionBuilder>,
 ) -> Result<(), CommandDispatchError> {
-    let [mode] = ctx.args.fixed_params::<1>()?;
+    let [mode] = ctx.args.fixed_params()?;
     OneshotMode::parse_for("consume", mode)?;
 
     // Intentional no-op
@@ -25,7 +25,7 @@ pub async fn consume(
 pub async fn crossfade(
     mut ctx: CommandContext<'_, impl SessionBuilder>,
 ) -> Result<(), CommandDispatchError> {
-    let [seconds] = ctx.args.fixed_params::<1>()?;
+    let [seconds] = ctx.args.fixed_params()?;
     parse_unsigned_int(seconds)?;
 
     // Intentional no-op
@@ -35,7 +35,7 @@ pub async fn crossfade(
 pub async fn mixrampdb(
     mut ctx: CommandContext<'_, impl SessionBuilder>,
 ) -> Result<(), CommandDispatchError> {
-    let [threshold_db] = ctx.args.fixed_params::<1>()?;
+    let [threshold_db] = ctx.args.fixed_params()?;
     parse_float(threshold_db)?;
 
     // Intentional no-op
@@ -45,7 +45,7 @@ pub async fn mixrampdb(
 pub async fn mixrampdelay(
     mut ctx: CommandContext<'_, impl SessionBuilder>,
 ) -> Result<(), CommandDispatchError> {
-    let [seconds] = ctx.args.fixed_params::<1>()?;
+    let [seconds] = ctx.args.fixed_params()?;
     parse_float(seconds)?;
 
     // Intentional no-op

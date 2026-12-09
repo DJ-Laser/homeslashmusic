@@ -29,7 +29,7 @@ pub async fn clearerror(
 pub async fn currentsong(
     mut ctx: CommandContext<'_, impl SessionBuilder>,
 ) -> Result<(), CommandDispatchError> {
-    let [] = ctx.args.fixed_params::<0>()?;
+    let [] = ctx.args.fixed_params()?;
 
     let mut batch = BatchRequestBuilder::new();
     let queue = batch.push(requests::GetQueuedTrackIds);
@@ -51,7 +51,7 @@ pub async fn currentsong(
 pub async fn status(
     mut ctx: CommandContext<'_, impl SessionBuilder>,
 ) -> Result<(), CommandDispatchError> {
-    let [] = ctx.args.fixed_params::<0>()?;
+    let [] = ctx.args.fixed_params()?;
 
     let mut batch = BatchRequestBuilder::new();
     let volume = batch.push(requests::GetVolume);
@@ -159,7 +159,7 @@ pub async fn status(
 pub async fn stats(
     mut ctx: CommandContext<'_, impl SessionBuilder>,
 ) -> Result<(), CommandDispatchError> {
-    let [] = ctx.args.fixed_params::<0>()?;
+    let [] = ctx.args.fixed_params()?;
 
     let mut batch = BatchRequestBuilder::new();
     let artists = batch.push(requests::SearchArtists(ArtistSearchQuery {

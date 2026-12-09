@@ -1,3 +1,4 @@
+mod playback;
 mod playback_options;
 mod status;
 
@@ -264,6 +265,16 @@ async fn handle_single_command<L: MpdListener, S: SessionBuilder>(
         playback_options::replay_gain_mode,
         playback_options::replay_gain_status,
         playback_options::volume,
+
+        playback::next,
+        playback::pause,
+        playback::play,
+        playback::playid,
+        playback::previous,
+        playback::seek,
+        playback::seekid,
+        playback::seekcur,
+        playback::stop,
     };
 
     match res {

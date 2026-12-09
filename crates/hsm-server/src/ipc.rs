@@ -198,15 +198,25 @@ impl RequestHandler for AppHandle {
     async fn handle_go_to_track(
         &self,
         requests::GoToTrack(track_id): requests::GoToTrack,
-    ) -> Result<bool, hsm_ipc::ProtocolError> {
-        Ok(self.player.go_to_track(track_id).await)
+    ) -> Result<(), hsm_ipc::ProtocolError> {
+        let found = self.player.go_to_track(track_id).await;
+        if !found {
+            return Err(hsm_ipc::ProtocolError::NotFound(track_id.to_string()));
+        }
+
+        Ok(())
     }
 
     async fn handle_go_to_queue_index(
         &self,
         requests::GoToQueueIndex(index): requests::GoToQueueIndex,
-    ) -> Result<bool, hsm_ipc::ProtocolError> {
-        Ok(self.player.go_to_index(index).await)
+    ) -> Result<(), hsm_ipc::ProtocolError> {
+        let found = self.player.go_to_index(index).await;
+        if !found {
+            return Err(hsm_ipc::ProtocolError::NotFound(index.to_string()));
+        }
+
+        Ok(())
     }
 
     async fn handle_go_to_next_track(

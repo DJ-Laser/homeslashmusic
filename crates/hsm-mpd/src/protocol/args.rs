@@ -1,4 +1,6 @@
-use std::{fmt::Display, num::ParseIntError, range::Range, str::FromStr};
+use std::{fmt::Display, num::ParseIntError, range::Range, str::FromStr, time::Duration};
+
+use hsm_ipc::SeekPosition;
 
 use crate::protocol::ack::{CommandError, ErrorKind};
 
@@ -91,6 +93,40 @@ pub fn parse_bool(s: &str) -> Result<bool, CommandError> {
             kind: ErrorKind::Arg,
             message: format!("Boolean (0/1) expected: {s}"),
         }),
+    }
+}
+
+pub fn parse_non_negative_duration(s: &str) -> Result<Duration, CommandError> {
+    let seconds = parse_float(s)?;
+    if !seconds.is_finite() {
+        return Err(CommandError {
+            kind: ErrorKind::Arg,
+            message: format!("Finite value expected: {s}"),
+        });
+    } else if seconds < 0.0 {
+        return Err(CommandError {
+            kind: ErrorKind::Arg,
+            message: format!("Negative value not allowed: {s}"),
+        });
+    }
+
+    let Ok(duration) = Duration::try_from_secs_f32(seconds) else {
+        return Err(CommandError {
+            kind: ErrorKind::Arg,
+            message: format!("Number too large: {s}"),
+        });
+    };
+
+    Ok(duration)
+}
+
+pub fn parse_seek_position(s: &str) -> Result<SeekPosition, CommandError> {
+    if let Some(rest) = s.strip_prefix('+') {
+        Ok(SeekPosition::Forward(parse_non_negative_duration(rest)?))
+    } else if let Some(rest) = s.strip_prefix('-') {
+        Ok(SeekPosition::Backward(parse_non_negative_duration(rest)?))
+    } else {
+        Ok(SeekPosition::To(parse_non_negative_duration(s)?))
     }
 }
 

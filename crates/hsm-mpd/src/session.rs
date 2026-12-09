@@ -14,9 +14,33 @@ pub use idle_events::{IdleEventListener, SubsystemMask, SubsystemVersions};
 
 use crate::transport::SessionBuilder;
 
+pub enum NonFatalSessionError {
+    NotPermitted,
+    Arguments,
+    NotFound,
+}
+
 #[derive(Debug, Error)]
 #[error(transparent)]
 pub struct SessionError(#[from] hsm_ipc::client::ClientError);
+
+impl SessionError {
+    pub fn kind(&self) -> Option<NonFatalSessionError> {
+        use hsm_ipc::ProtocolError;
+        use hsm_ipc::client::ClientError;
+        Some(match &self.0 {
+            ClientError::Protocol(error) => match error {
+                ProtocolError::BadFormat(_) | ProtocolError::Server(_) => {
+                    return None;
+                }
+                ProtocolError::RequestNotPermitted(_) => NonFatalSessionError::NotPermitted,
+                ProtocolError::Arguments(_) => NonFatalSessionError::Arguments,
+                ProtocolError::NotFound(_) => NonFatalSessionError::NotFound,
+            },
+            _ => return None,
+        })
+    }
+}
 
 struct SharedSessionState {
     pub started_at: Instant,
