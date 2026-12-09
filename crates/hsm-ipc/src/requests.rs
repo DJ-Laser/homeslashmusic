@@ -35,7 +35,7 @@ define_requests! {
     GoToTrack(QueuedTrackId) -> ();
     /// Skip to the specified index.
     /// A missing index will cause an error and abort any sequential batches.
-    GoToQueueIndex(usize) -> ();
+    GoToQueueIndex(u64) -> ();
 
     GoToNextTrack() -> ();
     GoToPreviousTrack() -> ();

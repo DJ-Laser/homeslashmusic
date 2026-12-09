@@ -87,10 +87,10 @@ pub async fn play(
         return Ok(());
     }
 
-    let pos = parse_unsigned_int(pos)? as usize;
+    let pos = parse_unsigned_int(pos)?;
 
     let mut batch = BatchRequestBuilder::new();
-    let jump = batch.push(requests::GoToQueueIndex(pos));
+    let jump = batch.push(requests::GoToQueueIndex(pos.into()));
     let play = batch.push(requests::Play);
 
     let mut res = ctx.session.send(batch.sequential()).await?;
@@ -131,7 +131,7 @@ pub async fn playid(
                 ctx.session.send(requests::Play).await?;
                 return Ok(());
             }
-            let track_id = QueuedTrackId(parse_unsigned_int(pos)? as usize);
+            let track_id = QueuedTrackId(parse_unsigned_int(pos)?.into());
 
             let mut batch = BatchRequestBuilder::new();
             let jump = batch.push(requests::GoToTrack(track_id));
@@ -217,15 +217,14 @@ pub async fn seek(
 pub async fn seekid(
     mut ctx: CommandContext<'_, impl SessionBuilder>,
 ) -> Result<(), CommandDispatchError> {
-    let [raw_id, time] = ctx.args.fixed_params()?;
-    let raw_id = parse_unsigned_int(raw_id)? as usize;
-    let track_id = QueuedTrackId(raw_id);
+    let [track_id, time] = ctx.args.fixed_params()?;
+    let track_id = QueuedTrackId(parse_unsigned_int(track_id)?.into());
     let time = parse_non_negative_duration(time)?;
 
     if !play_and_seek_track(&mut ctx, track_id, time).await? {
         return Err(CommandError {
             kind: ErrorKind::NoExist,
-            message: format!("No such song: {raw_id}"),
+            message: format!("No such song: {track_id}"),
         }
         .into());
     }

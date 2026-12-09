@@ -211,7 +211,14 @@ impl RequestHandler for AppHandle {
         &self,
         requests::GoToQueueIndex(index): requests::GoToQueueIndex,
     ) -> Result<(), hsm_ipc::ProtocolError> {
-        let found = self.player.go_to_index(index).await;
+        let found = {
+            if let Ok(index) = usize::try_from(index) {
+                self.player.go_to_index(index).await
+            } else {
+                false
+            }
+        };
+
         if !found {
             return Err(hsm_ipc::ProtocolError::NotFound(index.to_string()));
         }

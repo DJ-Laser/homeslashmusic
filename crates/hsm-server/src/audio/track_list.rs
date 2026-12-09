@@ -91,7 +91,7 @@ pub struct QueueTrackData {
 struct TrackListInner {
     track_list: Vec<PlayerTrackData>,
     shuffled_track_indicies: Vec<usize>,
-    next_track_id: usize,
+    next_track_id: u64,
 }
 
 impl TrackListInner {

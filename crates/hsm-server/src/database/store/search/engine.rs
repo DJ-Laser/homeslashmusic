@@ -185,7 +185,7 @@ impl<'a, Q: SearchQuery> SearchEngine<'a, Q> {
         mut scored: Vec<(Q::Output, u32)>,
         sort_fn: impl Fn(&Q::Output, &Q::Output) -> Ordering,
     ) -> hsm_ipc::SearchPage<Q::Output> {
-        let total_count = scored.len();
+        let total_count = scored.len() as u64;
         if matches!(self.query.limit(), Some(0)) || self.query.offset() >= total_count {
             return hsm_ipc::SearchPage {
                 total_count,
@@ -209,14 +209,18 @@ impl<'a, Q: SearchQuery> SearchEngine<'a, Q> {
             })
         });
 
-        scored.drain(..self.query.offset().min(total_count));
+        let offset = usize::try_from(self.query.offset()).unwrap_or(usize::MAX);
 
-        scored.truncate(
-            self.query
-                .limit()
-                .unwrap_or(SEARCH_DEFAULT_LIMIT)
-                .min(SEARCH_MAX_LIMIT),
-        );
+        scored.drain(..offset.min(scored.len()));
+
+        let limit = self
+            .query
+            .limit()
+            .and_then(|limit| usize::try_from(limit).ok())
+            .unwrap_or(SEARCH_DEFAULT_LIMIT)
+            .min(SEARCH_MAX_LIMIT);
+
+        scored.truncate(limit);
 
         hsm_ipc::SearchPage {
             total_count,

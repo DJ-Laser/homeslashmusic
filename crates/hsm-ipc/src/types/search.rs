@@ -59,8 +59,8 @@ pub struct $query_name {
     pub filters: std::collections::HashMap<$filter_name, String>,
     pub sort: $sort_name,
     pub reverse_sort: bool,
-    pub limit: Option<usize>,
-    pub offset: usize,
+    pub limit: Option<u64>,
+    pub offset: u64,
 
     $(
         $(
@@ -87,11 +87,11 @@ impl $crate::SearchQuery for $query_name {
         self.reverse_sort
     }
 
-    fn limit(&self) -> Option<usize> {
+    fn limit(&self) -> Option<u64> {
         self.limit
     }
 
-    fn offset(&self) -> usize {
+    fn offset(&self) -> u64 {
         self.offset
     }
 }
@@ -103,7 +103,7 @@ pub(crate) use search_query;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SearchPage<T> {
-    pub total_count: usize,
+    pub total_count: u64,
     pub items: Vec<T>,
 }
 
@@ -115,8 +115,8 @@ pub trait SearchQuery {
     fn filters(&self) -> impl Iterator<Item = (Self::FilterKey, &str)>;
     fn sort(&self) -> Self::SortKey;
     fn reverse_sort(&self) -> bool;
-    fn limit(&self) -> Option<usize>;
-    fn offset(&self) -> usize;
+    fn limit(&self) -> Option<u64>;
+    fn offset(&self) -> u64;
 }
 
 search_query! {
