@@ -1,3 +1,4 @@
+mod playback_options;
 mod status;
 
 use std::{
@@ -250,6 +251,19 @@ async fn handle_single_command<L: MpdListener, S: SessionBuilder>(
         status::currentsong,
         status::status,
         status::stats,
+
+        playback_options::consume,
+        playback_options::crossfade,
+        playback_options::mixrampdb,
+        playback_options::mixrampdelay,
+        playback_options::random,
+        playback_options::repeat,
+        playback_options::single,
+        playback_options::setvol,
+        playback_options::getvol,
+        playback_options::replay_gain_mode,
+        playback_options::replay_gain_status,
+        playback_options::volume,
     };
 
     match res {

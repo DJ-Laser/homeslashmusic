@@ -2,6 +2,98 @@ use std::{fmt::Display, num::ParseIntError, range::Range, str::FromStr};
 
 use crate::protocol::ack::{CommandError, ErrorKind};
 
+fn parse_int_arg<N: num_traits::PrimInt + FromStr<Err = ParseIntError>>(
+    s: &str,
+    msg: &str,
+) -> Result<N, CommandError> {
+    let error = match s.parse::<N>() {
+        Ok(n) => return Ok(n),
+        Err(error) => error,
+    };
+
+    let is_signed = N::min_value() < N::zero();
+
+    let error = match error.kind() {
+        std::num::IntErrorKind::Empty | std::num::IntErrorKind::InvalidDigit => CommandError {
+            kind: ErrorKind::Arg,
+            message: format!("{msg}: {s}"),
+        },
+        std::num::IntErrorKind::PosOverflow => CommandError {
+            kind: ErrorKind::Arg,
+            message: format!("Number too large: {s}"),
+        },
+        std::num::IntErrorKind::NegOverflow => CommandError {
+            kind: ErrorKind::Arg,
+            message: if is_signed {
+                format!("Number too small: {s}")
+            } else {
+                format!("Number is negative: {s}")
+            },
+        },
+        _ => CommandError {
+            kind: ErrorKind::Arg,
+            message: format!("Failed to parse number: {s}"),
+        },
+    };
+
+    Err(error)
+}
+
+pub fn parse_unsigned_int(s: &str) -> Result<u32, CommandError> {
+    parse_int_arg(s, "Integer expected")
+}
+
+pub fn parse_unsigned_int_max(s: &str, max: u32) -> Result<u32, CommandError> {
+    let value = parse_unsigned_int(s)?;
+    if value > max {
+        return Err(CommandError {
+            kind: ErrorKind::Arg,
+            message: format!("Number too large: {value}"),
+        });
+    }
+
+    Ok(value)
+}
+
+pub fn parse_signed_int(s: &str) -> Result<i32, CommandError> {
+    parse_int_arg(s, "Integer expected")
+}
+
+pub fn parse_signed_int_bounded(s: &str, min: i32, max: i32) -> Result<i32, CommandError> {
+    let value = parse_signed_int(s)?;
+    if value > max {
+        return Err(CommandError {
+            kind: ErrorKind::Arg,
+            message: format!("Number too large: {value}"),
+        });
+    } else if value < min {
+        return Err(CommandError {
+            kind: ErrorKind::Arg,
+            message: format!("Number too small: {value}"),
+        });
+    }
+
+    Ok(value)
+}
+
+pub fn parse_float(s: &str) -> Result<f32, CommandError> {
+    s.parse().map_err(|_| CommandError {
+        kind: ErrorKind::Arg,
+        message: format!("Float expected: {s}"),
+    })
+}
+
+pub fn parse_bool(s: &str) -> Result<bool, CommandError> {
+    match s {
+        "0" => Ok(false),
+        "1" => Ok(true),
+        _ => Err(CommandError {
+            kind: ErrorKind::Arg,
+            message: format!("Boolean (0/1) expected: {s}"),
+        }),
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OneshotMode {
     Off,
@@ -10,7 +102,7 @@ pub enum OneshotMode {
 }
 
 impl OneshotMode {
-    pub fn parse_for(s: &str, label: &str) -> Result<Self, CommandError> {
+    pub fn parse_for(label: &str, s: &str) -> Result<Self, CommandError> {
         match s {
             "0" => Ok(Self::Off),
             "1" => Ok(Self::On),
@@ -58,41 +150,15 @@ impl FromStr for ReplayGainMode {
     }
 }
 
-fn parse_int_arg<N: num_traits::PrimInt + FromStr<Err = ParseIntError>>(
-    s: &str,
-    msg: &str,
-) -> Result<N, CommandError> {
-    let error = match s.parse::<N>() {
-        Ok(n) => return Ok(n),
-        Err(error) => error,
-    };
-
-    let is_signed = N::min_value() < N::zero();
-
-    let error = match error.kind() {
-        std::num::IntErrorKind::Empty | std::num::IntErrorKind::InvalidDigit => CommandError {
-            kind: ErrorKind::Arg,
-            message: format!("{msg}: {s}"),
-        },
-        std::num::IntErrorKind::PosOverflow => CommandError {
-            kind: ErrorKind::Arg,
-            message: format!("Number too large: {s}"),
-        },
-        std::num::IntErrorKind::NegOverflow => CommandError {
-            kind: ErrorKind::Arg,
-            message: if is_signed {
-                format!("Number too small: {s}")
-            } else {
-                format!("Number is negative: {s}")
-            },
-        },
-        _ => CommandError {
-            kind: ErrorKind::Arg,
-            message: format!("Failed to parse number: {s}"),
-        },
-    };
-
-    Err(error)
+impl Display for ReplayGainMode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ReplayGainMode::Off => write!(f, "off"),
+            ReplayGainMode::Track => write!(f, "track"),
+            ReplayGainMode::Album => write!(f, "album"),
+            ReplayGainMode::Auto => write!(f, "auto"),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

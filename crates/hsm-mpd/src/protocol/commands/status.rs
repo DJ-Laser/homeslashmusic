@@ -1,5 +1,7 @@
 use std::{collections::HashMap, io::Write as _};
 
+use hsm_ipc::{LoopMode, SingleMode};
+
 use hsm_ipc::{
     AlbumOrTrackGroupFilterKey, AlbumOrTrackGroupSearchQuery, ArtistFilterKey, ArtistSearchQuery,
     PlaybackState, SongOrTrackFilterKey, SongOrTrackSearchQuery, client::BatchRequestBuilder,
@@ -18,7 +20,7 @@ use crate::{
 pub async fn clearerror(
     mut ctx: CommandContext<'_, impl SessionBuilder>,
 ) -> Result<(), CommandDispatchError> {
-    let _ = ctx.args.fixed_params::<0>()?;
+    let [] = ctx.args.fixed_params::<0>()?;
 
     ctx.session.clear_error();
     Ok(())
@@ -27,7 +29,7 @@ pub async fn clearerror(
 pub async fn currentsong(
     mut ctx: CommandContext<'_, impl SessionBuilder>,
 ) -> Result<(), CommandDispatchError> {
-    let _ = ctx.args.fixed_params::<0>()?;
+    let [] = ctx.args.fixed_params::<0>()?;
 
     let mut batch = BatchRequestBuilder::new();
     let queue = batch.push(requests::GetQueuedTrackIds);
@@ -49,7 +51,7 @@ pub async fn currentsong(
 pub async fn status(
     mut ctx: CommandContext<'_, impl SessionBuilder>,
 ) -> Result<(), CommandDispatchError> {
-    let _ = ctx.args.fixed_params::<0>()?;
+    let [] = ctx.args.fixed_params::<0>()?;
 
     let mut batch = BatchRequestBuilder::new();
     let volume = batch.push(requests::GetVolume);
@@ -83,17 +85,17 @@ pub async fn status(
     )]
     let volume_percent = ((volume * 100.0).round() as u32).clamp(0, 100);
 
-    let repeat = loop_mode != hsm_ipc::LoopMode::Off;
+    let repeat = loop_mode != LoopMode::Off;
     let single = match single_mode {
-        hsm_ipc::SingleMode::Off => OneshotMode::Off,
-        hsm_ipc::SingleMode::On => OneshotMode::On,
-        hsm_ipc::SingleMode::Once => OneshotMode::Oneshot,
+        SingleMode::Off => OneshotMode::Off,
+        SingleMode::On => OneshotMode::On,
+        SingleMode::Once => OneshotMode::Oneshot,
     };
 
     let state = match playback_state {
-        hsm_ipc::PlaybackState::Playing => "play",
-        hsm_ipc::PlaybackState::Paused => "pause",
-        hsm_ipc::PlaybackState::Stopped => "stop",
+        PlaybackState::Playing => "play",
+        PlaybackState::Paused => "pause",
+        PlaybackState::Stopped => "stop",
     };
 
     writeln!(ctx.writer, "partition: default")?;
@@ -114,12 +116,10 @@ pub async fn status(
 
         let next_idx = match (loop_mode, single_mode) {
             // Playback will stop after current if in single mode
-            (_, hsm_ipc::SingleMode::On | hsm_ipc::SingleMode::Once) => None,
-            (hsm_ipc::LoopMode::Off, hsm_ipc::SingleMode::Off) => Some(position + 1),
-            (hsm_ipc::LoopMode::Track, hsm_ipc::SingleMode::Off) => Some(position),
-            (hsm_ipc::LoopMode::Queue, hsm_ipc::SingleMode::Off) => {
-                Some((position + 1) % queue.len())
-            }
+            (_, SingleMode::On | SingleMode::Once) => None,
+            (LoopMode::Off, SingleMode::Off) => Some(position + 1),
+            (LoopMode::Track, SingleMode::Off) => Some(position),
+            (LoopMode::Queue, SingleMode::Off) => Some((position + 1) % queue.len()),
         };
 
         if let Some(next_idx) = next_idx
@@ -159,7 +159,7 @@ pub async fn status(
 pub async fn stats(
     mut ctx: CommandContext<'_, impl SessionBuilder>,
 ) -> Result<(), CommandDispatchError> {
-    let _ = ctx.args.fixed_params::<0>()?;
+    let [] = ctx.args.fixed_params::<0>()?;
 
     let mut batch = BatchRequestBuilder::new();
     let artists = batch.push(requests::SearchArtists(ArtistSearchQuery {
