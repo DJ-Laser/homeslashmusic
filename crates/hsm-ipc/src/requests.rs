@@ -74,7 +74,7 @@ define_requests! {
 
     /// Load tracks from the database into the queue.
     /// The id of the first queued track will be returned.
-    LoadTracks(InsertItem, InsertPosition) -> QueuedTrackId;
+    LoadTracks(InsertPosition, InsertItem) -> QueuedTrackId;
 
     // ##############
     // ## Dataabse ##

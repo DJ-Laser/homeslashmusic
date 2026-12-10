@@ -7,6 +7,41 @@ use crate::{
     TrackSummary,
 };
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SearchPage<T> {
+    pub total_count: u64,
+    pub items: Vec<T>,
+}
+
+pub trait SearchQuery {
+    type FilterKey: Copy + Hash;
+    type SortKey: Copy;
+    type Output;
+
+    /// Creates a new search query with no filters.
+    fn empty() -> Self;
+
+    /// Creates a new search query with the default filter.
+    fn new(query: String) -> Self;
+
+    #[must_use]
+    fn with_filter(self, filter: Self::FilterKey, query: String) -> Self;
+    #[must_use]
+    fn with_sort(self, sort: Self::SortKey) -> Self;
+    #[must_use]
+    fn with_reverse_sort(self, reverse_sort: bool) -> Self;
+    #[must_use]
+    fn with_limit(self, limit: Option<u64>) -> Self;
+    #[must_use]
+    fn with_offset(self, offset: u64) -> Self;
+
+    fn filters(&self) -> impl Iterator<Item = (Self::FilterKey, &str)>;
+    fn sort(&self) -> Self::SortKey;
+    fn reverse_sort(&self) -> bool;
+    fn limit(&self) -> Option<u64>;
+    fn offset(&self) -> u64;
+}
+
 macro_rules! search_query {
     (
         query: $query_name:ident,
@@ -75,6 +110,44 @@ impl $crate::SearchQuery for $query_name {
     type SortKey = $sort_name;
     type Output = $output_ty;
 
+    fn empty() -> Self {
+        Default::default()
+    }
+
+    fn new(query: String) -> Self {
+        Self {
+            filters: std::collections::HashMap::from(
+                [($filter_name::default(), query)]
+            ),
+            ..Default::default()
+        }
+    }
+
+    fn with_filter(mut self, filter: Self::FilterKey, query: String) -> Self {
+        self.filters.insert(filter, query);
+        self
+    }
+
+    fn with_sort(mut self, sort: Self::SortKey) -> Self {
+        self.sort = sort;
+        self
+    }
+
+    fn with_reverse_sort(mut self, reverse_sort: bool) -> Self {
+        self.reverse_sort = reverse_sort;
+        self
+    }
+
+    fn with_limit(mut self, limit: Option<u64>) -> Self {
+        self.limit = limit;
+        self
+    }
+
+    fn with_offset(mut self, offset: u64) -> Self {
+        self.offset = offset;
+        self
+    }
+
     fn filters(&self) -> impl Iterator<Item = (Self::FilterKey, &str)> {
         self.filters.iter().map(|(&k, v)| (k, v.as_str()))
     }
@@ -100,24 +173,6 @@ impl $crate::SearchQuery for $query_name {
 }
 
 pub(crate) use search_query;
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SearchPage<T> {
-    pub total_count: u64,
-    pub items: Vec<T>,
-}
-
-pub trait SearchQuery {
-    type FilterKey: Copy + Hash;
-    type SortKey: Copy;
-    type Output;
-
-    fn filters(&self) -> impl Iterator<Item = (Self::FilterKey, &str)>;
-    fn sort(&self) -> Self::SortKey;
-    fn reverse_sort(&self) -> bool;
-    fn limit(&self) -> Option<u64>;
-    fn offset(&self) -> u64;
-}
 
 search_query! {
     query: SongOrTrackSearchQuery,
