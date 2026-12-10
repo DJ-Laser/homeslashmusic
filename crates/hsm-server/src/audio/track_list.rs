@@ -131,18 +131,23 @@ impl TrackListInner {
     }
 
     /// Inserts tracks into the `track_list`.
+    /// Returns the ids assigned to the inserted tracks.
     /// Does not insert shuffle indicies, instead returns an iterator of shuffle indicies to insert.
     /// These indicies must be added into `shuffled_track_indicies` before calling any other method.
     pub fn insert_tracks(
         &mut self,
         index: usize,
         tracks: Vec<ProcessedInsertTrackData>,
-    ) -> impl Iterator<Item = usize> + use<> {
+    ) -> (Vec<QueuedTrackId>, impl Iterator<Item = usize> + use<>) {
         self.assert_track_len_match();
 
         let num_tracks = tracks.len();
+        let mut inserted_ids = Vec::with_capacity(num_tracks);
+
         let track_instances = tracks.into_iter().map(|track| {
-            let track = track.with_id(QueuedTrackId(self.next_track_id));
+            let id = QueuedTrackId(self.next_track_id);
+            let track = track.with_id(id);
+            inserted_ids.push(id);
 
             self.next_track_id += 1;
             track
@@ -158,7 +163,7 @@ impl TrackListInner {
         }
 
         // return shuffle indicies corresponding to the inserted tracks
-        index..(index + num_tracks)
+        (inserted_ids, index..(index + num_tracks))
     }
 
     /// Shuffles the `shuffled_track_indicies`.
@@ -303,7 +308,7 @@ impl TrackList {
         position: InsertPosition,
         tracks: Vec<ProcessedInsertTrackData>,
         set_as_current: bool,
-    ) -> Result<(usize, Option<QueuedTrackId>, bool), PlayerError> {
+    ) -> Result<(usize, Vec<QueuedTrackId>, bool), PlayerError> {
         #[expect(clippy::unwrap_in_result, reason = "Mutex poison is fatal")]
         let mut inner = self.inner.lock().unwrap();
 
@@ -345,9 +350,9 @@ impl TrackList {
             InsertPosition::End => inner.len(),
         };
 
-        let shuffle_indicies = inner.insert_tracks(unshuffled_insert_index, tracks);
-        let shuffled_track_indicies = &mut inner.shuffled_track_indicies;
+        let (inserted_ids, shuffle_indicies) = inner.insert_tracks(unshuffled_insert_index, tracks);
 
+        let shuffled_track_indicies = &mut inner.shuffled_track_indicies;
         if self.shuffle_enabled.load(Ordering::Acquire) {
             let mut rng = rand::rng();
 
@@ -377,15 +382,10 @@ impl TrackList {
 
         self.len.store(inner.len(), Ordering::Release);
 
-        let first_id = inner
-            .track_list
-            .get(unshuffled_insert_index)
-            .map(|track| track.id);
-
         if track_list_started_empty {
-            Ok((0, first_id, !inner.is_empty()))
+            Ok((0, inserted_ids, !inner.is_empty()))
         } else {
-            Ok((new_current_index, first_id, set_as_current))
+            Ok((new_current_index, inserted_ids, set_as_current))
         }
     }
 

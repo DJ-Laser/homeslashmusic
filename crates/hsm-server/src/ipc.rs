@@ -348,18 +348,16 @@ impl RequestHandler for AppHandle {
 
     async fn handle_load_tracks(
         &self,
-        requests::LoadTracks(item, position): requests::LoadTracks,
-    ) -> Result<QueuedTrackId, hsm_ipc::ProtocolError> {
+        requests::LoadTracks(position, item): requests::LoadTracks,
+    ) -> Result<Vec<QueuedTrackId>, hsm_ipc::ProtocolError> {
         let tracks = self
             .database
             .read_db(|db| db.queue_insertion(&item))
             .map_err(|error| hsm_ipc::ProtocolError::NotFound(error.to_string()))?;
 
-        let queued_id = self.player.insert_tracks(position, tracks, false).await?;
+        let queued_ids = self.player.insert_tracks(position, tracks, false).await?;
 
-        queued_id.ok_or(hsm_ipc::ProtocolError::Server(
-            "Failed to insert any tracks".into(),
-        ))
+        Ok(queued_ids)
     }
 
     async fn handle_update_database(

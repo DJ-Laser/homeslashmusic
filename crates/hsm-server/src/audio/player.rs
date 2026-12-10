@@ -605,7 +605,7 @@ impl Player {
         position: InsertPosition,
         tracks: Vec<InsertTrackData>,
         set_as_current: bool,
-    ) -> Result<Option<QueuedTrackId>, PlayerError> {
+    ) -> Result<Vec<QueuedTrackId>, PlayerError> {
         let current_index = self.current_track_index.load(Ordering::Acquire);
 
         let tracks = tracks
@@ -616,7 +616,7 @@ impl Player {
             })
             .collect();
 
-        let (new_current_index, first_id, needs_load) =
+        let (new_current_index, added_ids, needs_load) =
             self.tracks
                 .insert_tracks(current_index, position, tracks, set_as_current)?;
 
@@ -635,6 +635,6 @@ impl Player {
             self.queue_current_track(true).await;
         }
 
-        Ok(first_id)
+        Ok(added_ids)
     }
 }

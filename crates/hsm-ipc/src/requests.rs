@@ -73,8 +73,8 @@ define_requests! {
     ClearQueue() -> ();
 
     /// Load tracks from the database into the queue.
-    /// The id of the first queued track will be returned.
-    LoadTracks(InsertPosition, InsertItem) -> QueuedTrackId;
+    /// The id of all queued tracks will be returned.
+    LoadTracks(InsertPosition, InsertItem) -> Vec<QueuedTrackId>;
 
     // ##############
     // ## Dataabse ##
