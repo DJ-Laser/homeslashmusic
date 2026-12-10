@@ -1,6 +1,6 @@
 use std::{fmt::Display, num::ParseIntError, range::Range, str::FromStr, time::Duration};
 
-use hsm_ipc::SeekPosition;
+use hsm_ipc::{InsertPosition, QueuedTrackId, SeekPosition};
 
 use crate::protocol::ack::{CommandError, ErrorKind};
 
@@ -127,6 +127,70 @@ pub fn parse_seek_position(s: &str) -> Result<SeekPosition, CommandError> {
         Ok(SeekPosition::Backward(parse_non_negative_duration(rest)?))
     } else {
         Ok(SeekPosition::To(parse_non_negative_duration(s)?))
+    }
+}
+
+pub fn parse_insert_position(
+    s: &str,
+    queue: &[QueuedTrackId],
+    current_id: Option<QueuedTrackId>,
+) -> Result<InsertPosition, CommandError> {
+    if let Some(rest) = s.strip_prefix('+') {
+        let current_idx = current_id
+            .and_then(|id| queue.iter().position(|&qid| qid == id))
+            .ok_or_else(|| CommandError {
+                kind: ErrorKind::PlayerSync,
+                message: "No current song".into(),
+            })?;
+
+        let offset = parse_unsigned_int(rest)? as usize;
+        if offset == 0 {
+            return Ok(InsertPosition::AfterCurrent);
+        }
+
+        queue
+            .get(current_idx.saturating_add(offset))
+            .map(|&id| InsertPosition::After(id))
+            .ok_or_else(|| CommandError {
+                kind: ErrorKind::Arg,
+                message: format!("Number too large: {offset}"),
+            })
+    } else if let Some(rest) = s.strip_prefix('-') {
+        let current_idx = current_id
+            .and_then(|id| queue.iter().position(|&qid| qid == id))
+            .ok_or_else(|| CommandError {
+                kind: ErrorKind::PlayerSync,
+                message: "No current song".into(),
+            })?;
+
+        let offset = parse_unsigned_int(rest)? as usize;
+        if offset == 0 {
+            return Ok(InsertPosition::BeforeCurrent);
+        }
+
+        current_idx
+            .checked_sub(offset)
+            .and_then(|idx| queue.get(idx))
+            .map(|&id| InsertPosition::Before(id))
+            .ok_or_else(|| CommandError {
+                kind: ErrorKind::Arg,
+                message: format!("Number too large: {offset}"),
+            })
+    } else {
+        let pos = parse_unsigned_int(s)? as usize;
+
+        if pos == 0 {
+            Ok(InsertPosition::Start)
+        } else if pos == queue.len() {
+            Ok(InsertPosition::End)
+        } else if let Some(&id) = queue.get(pos) {
+            Ok(InsertPosition::Before(id))
+        } else {
+            Err(CommandError {
+                kind: ErrorKind::Arg,
+                message: format!("Number too large: {pos}"),
+            })
+        }
     }
 }
 

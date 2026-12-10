@@ -1442,6 +1442,7 @@ dependencies = [
  "hsm-ipc",
  "log",
  "num-traits",
+ "paste",
  "rand 0.9.5",
  "slotmap",
  "smol",

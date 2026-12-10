@@ -1,5 +1,6 @@
 mod playback;
 mod playback_options;
+mod queue;
 mod status;
 
 use std::{
@@ -230,9 +231,25 @@ async fn handle_single_command<L: MpdListener, S: SessionBuilder>(
     };
 
     macro_rules! handle_commands {
-        ($($module:ident :: $name:ident,)*) => {
+        ($($module:ident :: $name:ident,)*) => { paste::paste! {{
+            $(
+            const [<CMD_ $module:upper _ $name:upper>]: &str = const {
+                let s = stringify!($name);
+                match s.as_bytes() {
+                    [b'r', b'#', rest @ ..] => match core::str::from_utf8(rest) {
+                        Ok(stripped) => stripped,
+                        Err(_) => unreachable!(),
+                    },
+                    _ => s,
+                }
+            };)*
+
             match command_name {
-                $(stringify!($name) => (stringify!($name), $module::$name(ctx).await.map(|()| ControlFlow::Continue(()))),)*
+                $([<CMD_ $module:upper _ $name:upper>] => (
+                    [<CMD_ $module:upper _ $name:upper>],
+                    $module::$name(ctx).await.map(|()| ControlFlow::Continue(()))),
+                )*
+
                 "close" => ("close", Ok(ControlFlow::Break(()))),
                 "idle" => {
                     ("idle", if allow_idle {
@@ -244,7 +261,7 @@ async fn handle_single_command<L: MpdListener, S: SessionBuilder>(
 
                 _ => return Err(unknown_command(command_name, command_index).into()),
             }
-        };
+        }}}
     }
 
     let (command_name, res) = handle_commands! {
@@ -275,6 +292,29 @@ async fn handle_single_command<L: MpdListener, S: SessionBuilder>(
         playback::seekid,
         playback::seekcur,
         playback::stop,
+
+        queue::add,
+        queue::addid,
+        //queue::clear,
+        //queue::delete,
+        //queue::deleteid,
+        //queue::r#move,
+        //queue::moveid,
+        //queue::playlist,
+        //queue::playlistfind,
+        //queue::playlistid,
+        //queue::playlistinfo,
+        //queue::playlistsearch,
+        //queue::plchanges,
+        //queue::plchangesposid,
+        //queue::prio,
+        //queue::prioid,
+        //queue::rangeid,
+        //queue::shuffle,
+        //queue::swap,
+        //queue::swapid,
+        //queue::addtagid,
+        //queue::cleartagid,
     };
 
     match res {

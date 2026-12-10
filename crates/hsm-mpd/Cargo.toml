@@ -15,6 +15,7 @@ log.workspace = true
 rand.workspace = true
 clap.workspace = true
 uuid.workspace = true
+paste.workspace = true
 slotmap.workspace = true
 float-cmp.workspace = true
 thiserror.workspace = true
