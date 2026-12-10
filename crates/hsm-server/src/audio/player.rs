@@ -38,6 +38,9 @@ pub enum PlayerError {
     #[error("Track id {0} not in track list")]
     TrackIdNotFound(QueuedTrackId),
 
+    #[error("Track index {0} greater than length of track list")]
+    TrackIndexNotFound(u64),
+
     #[error("Failed to seek: {0}")]
     SeekFailed(#[from] SeekError),
 }
@@ -402,9 +405,9 @@ impl Player {
             .get_track_at(self.current_track_index.load(Ordering::Acquire))
     }
 
-    pub async fn go_to_track(&self, track_id: QueuedTrackId) -> bool {
+    pub async fn go_to_track(&self, track_id: QueuedTrackId) -> Result<(), PlayerError> {
         let Some(track_index) = self.tracks.get_track_index(track_id) else {
-            return false;
+            return Err(PlayerError::TrackIdNotFound(track_id));
         };
 
         self.current_track_index
@@ -415,12 +418,16 @@ impl Player {
             self.queue_current_track(false).await;
         }
 
-        true
+        Ok(())
     }
 
-    pub async fn go_to_index(&self, index: usize) -> bool {
+    pub async fn go_to_index(&self, index_u64: u64) -> Result<(), PlayerError> {
+        let Ok(index) = usize::try_from(index_u64) else {
+            return Err(PlayerError::TrackIndexNotFound(index_u64));
+        };
+
         if index >= self.tracks.len() {
-            return false;
+            return Err(PlayerError::TrackIndexNotFound(index_u64));
         }
 
         self.current_track_index.store(index, Ordering::Release);
@@ -430,7 +437,7 @@ impl Player {
             self.queue_current_track(false).await;
         }
 
-        true
+        Ok(())
     }
 
     pub async fn go_to_next_track(&self) {

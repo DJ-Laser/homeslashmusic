@@ -20,9 +20,11 @@ pub enum InsertItem {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum InsertPosition {
-    After(QueuedTrackId),
-    Next,
     Start,
+    Before(QueuedTrackId),
+    After(QueuedTrackId),
+    BeforeCurrent,
+    AfterCurrent,
     End,
 }
 

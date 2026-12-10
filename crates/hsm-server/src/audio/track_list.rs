@@ -314,18 +314,27 @@ impl TrackList {
             .copied()
             .unwrap_or(0);
 
-        let unshuffled_insert_index = match position {
-            InsertPosition::After(track_id) => {
-                let track_index = inner
-                    .track_list
-                    .iter()
-                    .map(|track| track.id)
-                    .position(|id| id == track_id)
-                    .ok_or(PlayerError::TrackIdNotFound(track_id))?;
+        let find_track_index = |track_id: QueuedTrackId| -> Result<usize, PlayerError> {
+            inner
+                .track_list
+                .iter()
+                .position(|track| track.id == track_id)
+                .ok_or(PlayerError::TrackIdNotFound(track_id))
+        };
 
-                track_index + 1
+        let unshuffled_insert_index = match position {
+            InsertPosition::Start => 0,
+            InsertPosition::Before(track_id) => find_track_index(track_id)?,
+            InsertPosition::After(track_id) => find_track_index(track_id)? + 1,
+            InsertPosition::BeforeCurrent => {
+                // Insert tracks into the tracks list after the current song, even if it has been shuffled
+                if track_list_started_empty {
+                    0
+                } else {
+                    unshuffled_current_index
+                }
             }
-            InsertPosition::Next => {
+            InsertPosition::AfterCurrent => {
                 // Insert tracks into the tracks list after the current song, even if it has been shuffled
                 if track_list_started_empty {
                     0
@@ -333,7 +342,6 @@ impl TrackList {
                     unshuffled_current_index.saturating_add_signed(1)
                 }
             }
-            InsertPosition::Start => 0,
             InsertPosition::End => inner.len(),
         };
 

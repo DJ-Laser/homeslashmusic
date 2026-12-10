@@ -199,10 +199,7 @@ impl RequestHandler for AppHandle {
         &self,
         requests::GoToTrack(track_id): requests::GoToTrack,
     ) -> Result<(), hsm_ipc::ProtocolError> {
-        let found = self.player.go_to_track(track_id).await;
-        if !found {
-            return Err(hsm_ipc::ProtocolError::NotFound(track_id.to_string()));
-        }
+        self.player.go_to_track(track_id).await?;
 
         Ok(())
     }
@@ -211,17 +208,7 @@ impl RequestHandler for AppHandle {
         &self,
         requests::GoToQueueIndex(index): requests::GoToQueueIndex,
     ) -> Result<(), hsm_ipc::ProtocolError> {
-        let found = {
-            if let Ok(index) = usize::try_from(index) {
-                self.player.go_to_index(index).await
-            } else {
-                false
-            }
-        };
-
-        if !found {
-            return Err(hsm_ipc::ProtocolError::NotFound(index.to_string()));
-        }
+        self.player.go_to_index(index).await?;
 
         Ok(())
     }

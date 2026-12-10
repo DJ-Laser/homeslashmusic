@@ -31,7 +31,7 @@ fn handle_queue_command(
         }
         QueueCommand::Add { query } => try_load_tracks(client, InsertPosition::End, &query)?,
         QueueCommand::Next { query } => {
-            try_load_tracks(client, InsertPosition::Next, &query)?;
+            try_load_tracks(client, InsertPosition::AfterCurrent, &query)?;
         }
     }
 
