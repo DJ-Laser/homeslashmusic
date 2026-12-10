@@ -112,3 +112,13 @@ pub async fn addid(
 
     Ok(())
 }
+
+pub async fn clear(
+    mut ctx: CommandContext<'_, impl SessionBuilder>,
+) -> Result<(), CommandDispatchError> {
+    let [] = ctx.args.fixed_params()?;
+
+    ctx.session.send(requests::ClearQueue).await?;
+
+    Ok(())
+}

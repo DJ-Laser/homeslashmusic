@@ -295,7 +295,7 @@ async fn handle_single_command<L: MpdListener, S: SessionBuilder>(
 
         queue::add,
         queue::addid,
-        //queue::clear,
+        queue::clear,
         //queue::delete,
         //queue::deleteid,
         //queue::r#move,
