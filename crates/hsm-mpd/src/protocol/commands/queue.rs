@@ -10,7 +10,8 @@ use crate::{
         SongRange,
         ack::{CommandError, ErrorKind},
         commands::{CommandContext, CommandDispatchError},
-        parse_insert_position, parse_unsigned_int,
+        parse_insert_position, parse_time_range, parse_unsigned_int, parse_unsigned_int_max,
+        resposnes::{write_queue_track, write_queue_track_file},
     },
     transport::SessionBuilder,
 };
@@ -124,28 +125,29 @@ pub async fn clear(
     Ok(())
 }
 
-pub async fn delete(
-    mut ctx: CommandContext<'_, impl SessionBuilder>,
-) -> Result<(), CommandDispatchError> {
-    let [songs] = ctx.args.fixed_params()?;
-    let mut songs = SongRange::from_str(songs)?;
-
-    if songs.is_empty() {
-        return Ok(());
+fn resolve_queue_range<T>(
+    queue: &[T],
+    songs: &SongRange,
+    allow_open_ended: bool,
+) -> Result<(usize, usize), CommandDispatchError> {
+    if !allow_open_ended && songs.is_open_ended() {
+        return Err(CommandError {
+            kind: ErrorKind::Arg,
+            message: "Open-ended range not supported".into(),
+        }
+        .into());
     }
 
-    let queue = ctx.session.send(requests::GetQueuedTrackIds).await?;
+    if songs.start() > queue.len() {
+        return Err(CommandError {
+            kind: ErrorKind::Arg,
+            message: format!("Bad song index: {}", songs.start()),
+        }
+        .into());
+    }
 
     if songs.is_open_ended() {
-        if songs.start() > queue.len() {
-            return Err(CommandError {
-                kind: ErrorKind::Arg,
-                message: format!("Bad song index: {}", songs.start()),
-            }
-            .into());
-        }
-
-        songs.set_end(queue.len());
+        return Ok((songs.start(), queue.len()));
     } else if songs.end() > queue.len() {
         return Err(CommandError {
             kind: ErrorKind::Arg,
@@ -154,8 +156,25 @@ pub async fn delete(
         .into());
     }
 
+    Ok((songs.start(), songs.end()))
+}
+
+pub async fn delete(
+    mut ctx: CommandContext<'_, impl SessionBuilder>,
+) -> Result<(), CommandDispatchError> {
+    let [songs] = ctx.args.fixed_params()?;
+    let songs = SongRange::from_str(songs)?;
+
+    if songs.is_empty() {
+        return Ok(());
+    }
+
+    let queue = ctx.session.send(requests::GetQueuedTrackIds).await?;
+
+    let (start, end) = resolve_queue_range(&queue, &songs, true)?;
+
     ctx.session
-        .send(requests::RemoveTracks(queue[songs.into_inner()].to_vec()))
+        .send(requests::RemoveTracks(queue[start..end].to_vec()))
         .await?;
 
     Ok(())
@@ -207,23 +226,9 @@ pub async fn r#move(
     move_impl(
         &mut ctx,
         |queue| {
-            if songs.is_open_ended() {
-                return Err(CommandError {
-                    kind: ErrorKind::Arg,
-                    message: "Open-ended range not supported".into(),
-                }
-                .into());
-            }
+            let (start, end) = resolve_queue_range(queue, &songs, false)?;
 
-            if songs.end() > queue.len() {
-                return Err(CommandError {
-                    kind: ErrorKind::Arg,
-                    message: format!("Bad song index: {}", songs.end()),
-                }
-                .into());
-            }
-
-            Ok(queue[songs.into_inner()].to_vec())
+            Ok(queue[start..end].to_vec())
         },
         position,
     )
@@ -240,5 +245,366 @@ pub async fn moveid(
 
     move_impl(&mut ctx, |_| Ok(vec![id]), position).await?;
 
+    Ok(())
+}
+
+pub async fn playlist(
+    mut ctx: CommandContext<'_, impl SessionBuilder>,
+) -> Result<(), CommandDispatchError> {
+    let [] = ctx.args.fixed_params()?;
+
+    let queue = ctx.session.send(requests::GetQueuedTracks).await?;
+
+    for (pos, track) in queue.iter().enumerate() {
+        write!(ctx.writer, "{pos}:")?;
+        write_queue_track_file(ctx.writer, track)?;
+    }
+
+    Ok(())
+}
+
+pub async fn playlistid(
+    mut ctx: CommandContext<'_, impl SessionBuilder>,
+) -> Result<(), CommandDispatchError> {
+    let params = ctx.args.params(0..=1)?;
+    let target_id = params
+        .first()
+        .map(|s| parse_unsigned_int(s).map(|id| QueuedTrackId(id.into())))
+        .transpose()?;
+
+    let queue = ctx.session.send(requests::GetQueuedTracks).await?;
+
+    if let Some(target_id) = target_id {
+        let Some((pos, track)) = queue.iter().enumerate().find(|(_, t)| t.id == target_id) else {
+            return Err(CommandError {
+                kind: ErrorKind::NoExist,
+                message: format!("No such song: {target_id}"),
+            }
+            .into());
+        };
+
+        write_queue_track(ctx.writer, pos, track)?;
+    } else {
+        for (pos, track) in queue.iter().enumerate() {
+            write_queue_track(ctx.writer, pos, track)?;
+        }
+    }
+
+    Ok(())
+}
+
+pub async fn playlistinfo(
+    mut ctx: CommandContext<'_, impl SessionBuilder>,
+) -> Result<(), CommandDispatchError> {
+    let params = ctx.args.params(0..=1)?;
+    let songs = params.first().map(|s| SongRange::from_str(s)).transpose()?;
+
+    let queue = ctx.session.send(requests::GetQueuedTracks).await?;
+
+    if let Some(songs) = songs {
+        let (start, end) = resolve_queue_range(&queue, &songs, true)?;
+
+        for (offset, track) in queue[start..end].iter().enumerate() {
+            write_queue_track(ctx.writer, start + offset, track)?;
+        }
+    } else {
+        for (pos, track) in queue.iter().enumerate() {
+            write_queue_track(ctx.writer, pos, track)?;
+        }
+    }
+
+    Ok(())
+}
+
+pub async fn playlistfind(
+    mut _ctx: CommandContext<'_, impl SessionBuilder>,
+) -> Result<(), CommandDispatchError> {
+    todo!()
+}
+
+pub async fn playlistsearch(
+    mut _ctx: CommandContext<'_, impl SessionBuilder>,
+) -> Result<(), CommandDispatchError> {
+    todo!()
+}
+
+async fn plchanges_impl<R, T>(
+    ctx: &mut CommandContext<'_, impl SessionBuilder>,
+    request: R,
+    write_track: impl Fn(&mut Vec<u8>, usize, &T) -> Result<(), CommandDispatchError>,
+) -> Result<(), CommandDispatchError>
+where
+    R: Request<Response = Vec<T>>,
+{
+    let params = ctx.args.params(1..=2)?;
+    let version = parse_unsigned_int(params[0])?;
+    let songs = params.get(1).map(|s| SongRange::from_str(s)).transpose()?;
+
+    if version == ctx.session.playlist_version() {
+        return Ok(());
+    }
+
+    let queue = ctx.session.send(request).await?;
+    let (start, end) = if let Some(songs) = songs {
+        resolve_queue_range(&queue, &songs, true)?
+    } else {
+        (0, queue.len())
+    };
+
+    for (offset, item) in queue[start..end].iter().enumerate() {
+        write_track(ctx.writer, start + offset, item)?;
+    }
+
+    Ok(())
+}
+
+pub async fn plchanges(
+    mut ctx: CommandContext<'_, impl SessionBuilder>,
+) -> Result<(), CommandDispatchError> {
+    plchanges_impl(&mut ctx, requests::GetQueuedTracks, |writer, pos, track| {
+        write_queue_track(writer, pos, track)?;
+
+        Ok(())
+    })
+    .await?;
+
+    Ok(())
+}
+
+pub async fn plchangesposid(
+    mut ctx: CommandContext<'_, impl SessionBuilder>,
+) -> Result<(), CommandDispatchError> {
+    plchanges_impl(&mut ctx, requests::GetQueuedTrackIds, |writer, pos, id| {
+        writeln!(writer, "cpos: {pos}")?;
+        writeln!(writer, "Id: {id}")?;
+
+        Ok(())
+    })
+    .await?;
+
+    Ok(())
+}
+
+pub async fn prio(
+    mut ctx: CommandContext<'_, impl SessionBuilder>,
+) -> Result<(), CommandDispatchError> {
+    let params = ctx.args.params(2..)?;
+    let _ = parse_unsigned_int_max(params[0], 255)?;
+
+    let queue = ctx.session.send(requests::GetQueuedTrackIds).await?;
+
+    for songs in &params[1..] {
+        let songs = SongRange::from_str(songs)?;
+
+        let _ = resolve_queue_range(&queue, &songs, true)?;
+    }
+
+    // Intentional no-op
+    Ok(())
+}
+
+pub async fn prioid(
+    mut ctx: CommandContext<'_, impl SessionBuilder>,
+) -> Result<(), CommandDispatchError> {
+    let params = ctx.args.params(2..)?;
+    let _ = parse_unsigned_int_max(params[0], 255)?;
+
+    let queue = ctx.session.send(requests::GetQueuedTrackIds).await?;
+
+    for id in &params[1..] {
+        let id = QueuedTrackId(parse_unsigned_int(id)?.into());
+
+        if !queue.contains(&id) {
+            return Err(CommandError {
+                kind: ErrorKind::NoExist,
+                message: format!("No such song: {id}"),
+            }
+            .into());
+        }
+    }
+
+    // Intentional no-op
+    Ok(())
+}
+
+pub async fn rangeid(
+    mut ctx: CommandContext<'_, impl SessionBuilder>,
+) -> Result<(), CommandDispatchError> {
+    let [id, range] = ctx.args.fixed_params()?;
+    let id = QueuedTrackId(parse_unsigned_int(id)?.into());
+    let _ = parse_time_range(range)?;
+
+    let queue = ctx.session.send(requests::GetQueuedTrackIds).await?;
+
+    if !queue.contains(&id) {
+        return Err(CommandError {
+            kind: ErrorKind::NoExist,
+            message: format!("No such song: {id}"),
+        }
+        .into());
+    }
+
+    // Intentional no-op
+    Ok(())
+}
+
+pub async fn shuffle(
+    mut ctx: CommandContext<'_, impl SessionBuilder>,
+) -> Result<(), CommandDispatchError> {
+    let params = ctx.args.params(0..=1)?;
+
+    // Parse a valid range if provided, even though it will be ignored
+    if let Some(songs) = params.first() {
+        let songs = SongRange::from_str(songs)?;
+        let queue = ctx.session.send(requests::GetQueuedTrackIds).await?;
+        let _ = resolve_queue_range(&queue, &songs, true)?;
+    }
+
+    // "Shuffle" the whole queue by rebuilding the shuffle indicies
+    let mut batch = BatchRequestBuilder::new();
+    batch.push(requests::SetShuffle(false));
+    batch.push(requests::SetShuffle(true));
+
+    ctx.session.send(batch.sequential()).await?.remaining_ok()?;
+
+    Ok(())
+}
+
+async fn swap_impl(
+    ctx: &mut CommandContext<'_, impl SessionBuilder>,
+    queue: &[QueuedTrackId],
+    pos_a: usize,
+    pos_b: usize,
+) -> Result<(), CommandDispatchError> {
+    if pos_a == pos_b {
+        return Ok(());
+    }
+
+    let (pos_a, pos_b) = if pos_a < pos_b {
+        (pos_a, pos_b)
+    } else {
+        (pos_b, pos_a)
+    };
+
+    let id_a = queue[pos_a];
+    let id_b = queue[pos_b];
+
+    if pos_b == pos_a + 1 {
+        ctx.session
+            .send(requests::MoveTracks(
+                vec![id_b],
+                InsertPosition::Before(id_a),
+            ))
+            .await?;
+    } else {
+        let mut batch = BatchRequestBuilder::new();
+        batch.push(requests::MoveTracks(
+            vec![id_b],
+            InsertPosition::Before(id_a),
+        ));
+        batch.push(requests::MoveTracks(
+            vec![id_a],
+            InsertPosition::After(queue[pos_b - 1]),
+        ));
+
+        ctx.session.send(batch.sequential()).await?.remaining_ok()?;
+    }
+
+    Ok(())
+}
+
+pub async fn swap(
+    mut ctx: CommandContext<'_, impl SessionBuilder>,
+) -> Result<(), CommandDispatchError> {
+    let [song_a, song_b] = ctx.args.fixed_params()?;
+    let pos_a = parse_unsigned_int(song_a)? as usize;
+    let pos_b = parse_unsigned_int(song_b)? as usize;
+
+    let queue = ctx.session.send(requests::GetQueuedTrackIds).await?;
+
+    if pos_a >= queue.len() {
+        return Err(CommandError {
+            kind: ErrorKind::Arg,
+            message: format!("Bad song index: {pos_a}"),
+        }
+        .into());
+    }
+
+    if pos_b >= queue.len() {
+        return Err(CommandError {
+            kind: ErrorKind::Arg,
+            message: format!("Bad song index: {pos_b}"),
+        }
+        .into());
+    }
+
+    swap_impl(&mut ctx, &queue, pos_a, pos_b).await
+}
+
+pub async fn swapid(
+    mut ctx: CommandContext<'_, impl SessionBuilder>,
+) -> Result<(), CommandDispatchError> {
+    let [id_a, id_b] = ctx.args.fixed_params()?;
+    let id_a = QueuedTrackId(parse_unsigned_int(id_a)?.into());
+    let id_b = QueuedTrackId(parse_unsigned_int(id_b)?.into());
+
+    let queue = ctx.session.send(requests::GetQueuedTrackIds).await?;
+
+    let Some(pos_a) = queue.iter().position(|&id| id == id_a) else {
+        return Err(CommandError {
+            kind: ErrorKind::NoExist,
+            message: format!("No such song: {id_a}"),
+        }
+        .into());
+    };
+
+    let Some(pos_b) = queue.iter().position(|&id| id == id_b) else {
+        return Err(CommandError {
+            kind: ErrorKind::NoExist,
+            message: format!("No such song: {id_b}"),
+        }
+        .into());
+    };
+
+    swap_impl(&mut ctx, &queue, pos_a, pos_b).await
+}
+
+async fn tag_id_impl(
+    ctx: &mut CommandContext<'_, impl SessionBuilder>,
+    id: &str,
+) -> Result<(), CommandDispatchError> {
+    let id = QueuedTrackId(parse_unsigned_int(id)?.into());
+
+    let queue = ctx.session.send(requests::GetQueuedTrackIds).await?;
+    if !queue.contains(&id) {
+        return Err(CommandError {
+            kind: ErrorKind::NoExist,
+            message: format!("No such song: {id}"),
+        }
+        .into());
+    }
+
+    Ok(())
+}
+
+pub async fn addtagid(
+    mut ctx: CommandContext<'_, impl SessionBuilder>,
+) -> Result<(), CommandDispatchError> {
+    let [id, _tag, _value] = ctx.args.fixed_params()?;
+
+    tag_id_impl(&mut ctx, id).await?;
+
+    // Intentional no-op
+    Ok(())
+}
+
+pub async fn cleartagid(
+    mut ctx: CommandContext<'_, impl SessionBuilder>,
+) -> Result<(), CommandDispatchError> {
+    let params = ctx.args.params(1..=2)?;
+
+    tag_id_impl(&mut ctx, params[0]).await?;
+
+    // Intentional no-op
     Ok(())
 }

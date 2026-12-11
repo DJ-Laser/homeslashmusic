@@ -2,11 +2,15 @@ use std::io::{self, Write as _};
 
 use hsm_ipc::QueuedTrack;
 
+pub fn write_queue_track_file(writer: &mut Vec<u8>, track: &QueuedTrack) -> io::Result<()> {
+    let safe_name = track.metadata.title.replace('/', "_");
+    writeln!(writer, "file: {safe_name}-{}", track.metadata.track_id)
+}
+
 pub fn write_queue_track(writer: &mut Vec<u8>, pos: usize, track: &QueuedTrack) -> io::Result<()> {
     let QueuedTrack { id, metadata } = track;
 
-    let safe_name = metadata.title.replace('/', "_");
-    writeln!(writer, "file: {safe_name}-{}", metadata.track_id)?;
+    write_queue_track_file(writer, track)?;
 
     if let Some(artists) = &metadata.artists {
         writeln!(writer, "Artist: {}", artists.text())?;

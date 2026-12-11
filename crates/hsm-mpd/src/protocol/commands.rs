@@ -208,6 +208,7 @@ async fn handle_command_list<L: MpdListener, S: SessionBuilder>(
     Ok(ControlFlow::Continue(()))
 }
 
+#[expect(clippy::too_many_lines, reason = "Contains all mpd command names")]
 async fn handle_single_command<L: MpdListener, S: SessionBuilder>(
     allow_idle: bool,
     input: &mut str,
@@ -300,21 +301,21 @@ async fn handle_single_command<L: MpdListener, S: SessionBuilder>(
         queue::deleteid,
         queue::r#move,
         queue::moveid,
-        //queue::playlist,
-        //queue::playlistfind,
-        //queue::playlistid,
-        //queue::playlistinfo,
-        //queue::playlistsearch,
-        //queue::plchanges,
-        //queue::plchangesposid,
-        //queue::prio,
-        //queue::prioid,
-        //queue::rangeid,
-        //queue::shuffle,
-        //queue::swap,
-        //queue::swapid,
-        //queue::addtagid,
-        //queue::cleartagid,
+        queue::playlist,
+        queue::playlistfind,
+        queue::playlistid,
+        queue::playlistinfo,
+        queue::playlistsearch,
+        queue::plchanges,
+        queue::plchangesposid,
+        queue::prio,
+        queue::prioid,
+        queue::rangeid,
+        queue::shuffle,
+        queue::swap,
+        queue::swapid,
+        queue::addtagid,
+        queue::cleartagid,
     };
 
     match res {

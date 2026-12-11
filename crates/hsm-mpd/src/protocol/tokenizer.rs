@@ -1,6 +1,43 @@
-use std::{mem, ops::RangeInclusive};
+use std::{
+    mem,
+    ops::{RangeFrom, RangeInclusive},
+};
 
 use crate::protocol::ack::{CommandError, ErrorKind};
+
+pub trait ParamsCount {
+    fn capacity_estimate(&self) -> usize;
+    fn min_count(&self) -> usize;
+    fn max_count(&self) -> usize;
+}
+
+impl ParamsCount for RangeInclusive<usize> {
+    fn capacity_estimate(&self) -> usize {
+        *self.end()
+    }
+
+    fn min_count(&self) -> usize {
+        *self.start()
+    }
+
+    fn max_count(&self) -> usize {
+        *self.end()
+    }
+}
+
+impl ParamsCount for RangeFrom<usize> {
+    fn capacity_estimate(&self) -> usize {
+        self.start
+    }
+
+    fn min_count(&self) -> usize {
+        self.start
+    }
+
+    fn max_count(&self) -> usize {
+        usize::MAX
+    }
+}
 
 pub struct Tokenizer<'a> {
     input: &'a mut str,
@@ -31,14 +68,15 @@ impl<'a> Tokenizer<'a> {
         }
     }
 
-    pub fn params(
-        &mut self,
-        num_args: RangeInclusive<usize>,
-    ) -> Result<Vec<&'a str>, CommandError> {
-        let mut params = Vec::with_capacity(*num_args.end());
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "Borrowing ranges is unnecessary clutter"
+    )]
+    pub fn params(&mut self, num_args: impl ParamsCount) -> Result<Vec<&'a str>, CommandError> {
+        let mut params = Vec::with_capacity(num_args.capacity_estimate());
 
         while let Some(param) = self.next_param()? {
-            if params.len() == *num_args.end() {
+            if params.len() == num_args.max_count() {
                 return Err(CommandError {
                     kind: ErrorKind::Arg,
                     message: "too many arguments".to_owned(),
@@ -48,7 +86,7 @@ impl<'a> Tokenizer<'a> {
             params.push(param);
         }
 
-        if params.len() < *num_args.start() {
+        if params.len() < num_args.min_count() {
             return Err(CommandError {
                 kind: ErrorKind::Arg,
                 message: "too few arguments".to_owned(),

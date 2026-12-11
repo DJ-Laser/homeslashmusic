@@ -1,8 +1,12 @@
 use std::{fmt::Display, num::ParseIntError, range::Range, str::FromStr, time::Duration};
 
 use hsm_ipc::{InsertPosition, QueuedTrackId, SeekPosition};
+use num_traits::Signed as _;
 
-use crate::protocol::ack::{CommandError, ErrorKind};
+use crate::protocol::{
+    ack::{CommandError, ErrorKind},
+    commands::CommandDispatchError,
+};
 
 fn parse_int_arg<N: num_traits::PrimInt + FromStr<Err = ParseIntError>>(
     s: &str,
@@ -194,6 +198,50 @@ pub fn parse_insert_position(
     }
 }
 
+pub fn parse_time_range(s: &str) -> Result<(Option<f32>, Option<f32>), CommandDispatchError> {
+    let error: CommandDispatchError = CommandError {
+        kind: ErrorKind::Arg,
+        message: "Bad range".into(),
+    }
+    .into();
+
+    let Some((start, end)) = s.split_once(':') else {
+        return Err(error);
+    };
+
+    let parse_time = |time: &str| {
+        if time.is_empty() {
+            Ok(None)
+        } else {
+            let Ok(time) = parse_float(time) else {
+                return Err(());
+            };
+
+            if !time.is_finite() || time.is_negative() {
+                return Err(());
+            }
+
+            Ok(Some(time))
+        }
+    };
+
+    let Ok(start) = parse_time(start) else {
+        return Err(error);
+    };
+
+    let Ok(end) = parse_time(end) else {
+        return Err(error);
+    };
+
+    if let (Some(start), Some(end)) = (start, end)
+        && start > end
+    {
+        return Err(error);
+    }
+
+    Ok((start, end))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OneshotMode {
     Off,
@@ -298,16 +346,8 @@ impl SongRange {
         self.0.start
     }
 
-    pub const fn set_start(&mut self, start: usize) {
-        self.0.start = start;
-    }
-
     pub const fn end(&self) -> usize {
         self.0.end
-    }
-
-    pub const fn set_end(&mut self, end: usize) {
-        self.0.end = end;
     }
 
     pub const fn is_open_ended(&self) -> bool {
@@ -329,10 +369,6 @@ impl SongRange {
 
     pub const fn contains(&self, i: usize) -> bool {
         i >= self.start() && i < self.end()
-    }
-
-    pub fn into_inner(self) -> Range<usize> {
-        self.0
     }
 
     fn parse_range_val(s: &str) -> Result<usize, CommandError> {
