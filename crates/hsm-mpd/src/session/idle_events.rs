@@ -24,18 +24,14 @@ impl SubsystemVersions {
     }
 
     pub fn get(&self, subsystem: IdleSubsystem) -> u32 {
-        if subsystem == IdleSubsystem::Never {
-            return 0;
-        }
-
         self.versions[Self::bit_pos(subsystem)]
     }
 
-    fn bump(&mut self, subsystem: IdleSubsystem) {
-        if subsystem == IdleSubsystem::Never {
-            return;
-        }
+    pub fn set(&mut self, subsystem: IdleSubsystem, version: u32) {
+        self.versions[Self::bit_pos(subsystem)] = version;
+    }
 
+    pub fn bump(&mut self, subsystem: IdleSubsystem) {
         let version = &mut self.versions[Self::bit_pos(subsystem)];
         *version = version.wrapping_add(1);
     }

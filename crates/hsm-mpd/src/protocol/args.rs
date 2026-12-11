@@ -438,13 +438,16 @@ pub enum IdleSubsystem {
     Mixer,
     AudioOutput,
     Options,
-
-    /// Variant for all valid subsystem names that homeslashmusic will never notify.
-    Never,
+    Partition,
+    Sticker,
+    Subscription,
+    Message,
+    Neighbor,
+    Mount,
 }
 
 impl IdleSubsystem {
-    pub const NUM_SUBSYSTEMS: usize = 9;
+    pub const NUM_SUBSYSTEMS: usize = 14;
 }
 
 impl FromStr for IdleSubsystem {
@@ -460,9 +463,12 @@ impl FromStr for IdleSubsystem {
             "mixer" => Ok(Self::Mixer),
             "output" => Ok(Self::AudioOutput),
             "options" => Ok(Self::Options),
-            "partition" | "sticker" | "subscription" | "message" | "neighbor" | "mount" => {
-                Ok(Self::Never)
-            }
+            "partition" => Ok(Self::Partition),
+            "sticker" => Ok(Self::Sticker),
+            "subscription" => Ok(Self::Subscription),
+            "message" => Ok(Self::Message),
+            "neighbor" => Ok(Self::Neighbor),
+            "mount" => Ok(Self::Mount),
             _ => Err(CommandError {
                 kind: ErrorKind::Arg,
                 message: format!("Unrecognized idle event: {s}"),
@@ -482,7 +488,12 @@ impl Display for IdleSubsystem {
             Self::Mixer => write!(f, "mixer"),
             Self::AudioOutput => write!(f, "output"),
             Self::Options => write!(f, "options"),
-            Self::Never => Ok(()),
+            Self::Partition => write!(f, "partition"),
+            Self::Sticker => write!(f, "sticker"),
+            Self::Subscription => write!(f, "subscription"),
+            Self::Message => write!(f, "message"),
+            Self::Neighbor => write!(f, "neighbor"),
+            Self::Mount => write!(f, "mount"),
         }
     }
 }

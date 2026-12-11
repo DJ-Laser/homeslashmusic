@@ -1,10 +1,40 @@
+use std::io::Write as _;
+
 use crate::{
     protocol::{
         ack::{CommandError, ErrorKind},
         commands::{CommandContext, CommandDispatchError},
     },
+    session::ChannelError,
     transport::SessionBuilder,
 };
+
+impl From<ChannelError> for CommandDispatchError {
+    fn from(value: ChannelError) -> Self {
+        match value {
+            ChannelError::SubscriptionLimitExceeded => CommandError {
+                kind: ErrorKind::Exist,
+                message: "subscription list is full".into(),
+            }
+            .into(),
+            ChannelError::AlreadySubscribed => CommandError {
+                kind: ErrorKind::Exist,
+                message: "already subscribed to this channel".into(),
+            }
+            .into(),
+            ChannelError::NotSubscribed => CommandError {
+                kind: ErrorKind::NoExist,
+                message: "not subscribed to this channel".into(),
+            }
+            .into(),
+            ChannelError::ChannelNoExist => CommandError {
+                kind: ErrorKind::NoExist,
+                message: "nobody is subscribed to this channel".into(),
+            }
+            .into(),
+        }
+    }
+}
 
 fn validate_channel_name(name: &str) -> Result<(), CommandError> {
     if name.is_empty()
@@ -27,7 +57,8 @@ pub async fn subscribe(
     let [name] = ctx.args.fixed_params()?;
     validate_channel_name(name)?;
 
-    // Intentional no-op
+    ctx.session.subscribe(name.into())?;
+
     Ok(())
 }
 
@@ -37,11 +68,9 @@ pub async fn unsubscribe(
     let [name] = ctx.args.fixed_params()?;
     validate_channel_name(name)?;
 
-    Err(CommandError {
-        kind: ErrorKind::NoExist,
-        message: "not subscribed to this channel".into(),
-    }
-    .into())
+    ctx.session.unsubscribe(name)?;
+
+    Ok(())
 }
 
 pub async fn channels(
@@ -49,7 +78,10 @@ pub async fn channels(
 ) -> Result<(), CommandDispatchError> {
     let [] = ctx.args.fixed_params()?;
 
-    // Intentional no-op
+    for channel in ctx.session.channels() {
+        writeln!(ctx.writer, "channel: {channel}")?;
+    }
+
     Ok(())
 }
 
@@ -58,19 +90,21 @@ pub async fn readmessages(
 ) -> Result<(), CommandDispatchError> {
     let [] = ctx.args.fixed_params()?;
 
-    // Intentional no-op
+    for message in ctx.session.read_messages() {
+        writeln!(ctx.writer, "channel: {}", message.channel)?;
+        writeln!(ctx.writer, "message: {}", message.message)?;
+    }
+
     Ok(())
 }
 
 pub async fn sendmessage(
     mut ctx: CommandContext<'_, impl SessionBuilder>,
 ) -> Result<(), CommandDispatchError> {
-    let [channel, _text] = ctx.args.fixed_params()?;
+    let [channel, message] = ctx.args.fixed_params()?;
     validate_channel_name(channel)?;
 
-    Err(CommandError {
-        kind: ErrorKind::NoExist,
-        message: "nobody is subscribed to this channel".into(),
-    }
-    .into())
+    ctx.session.send_message(channel, message)?;
+
+    Ok(())
 }

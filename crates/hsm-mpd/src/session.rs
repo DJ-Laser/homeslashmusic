@@ -1,3 +1,4 @@
+mod channels;
 mod client;
 mod idle_events;
 
@@ -9,10 +10,10 @@ use std::{
 use hsm_ipc::client::{ClientError, nonblocking::Client};
 use thiserror::Error;
 
-pub use client::ClientSession;
-pub use idle_events::{IdleEventListener, SubsystemVersions};
+use crate::{session::channels::ChannelManager, transport::SessionBuilder};
 
-use crate::transport::SessionBuilder;
+pub use client::{ChannelError, ClientSession};
+pub use idle_events::{IdleEventListener, SubsystemVersions};
 
 pub enum NonFatalSessionError {
     NotPermitted,
@@ -46,6 +47,7 @@ struct SharedSessionState {
     pub started_at: Instant,
     pub last_db_update: AtomicU64,
     pub current_error_message: RwLock<String>,
+    pub channel_manager: ChannelManager,
 }
 
 pub struct SessionManager<S> {
@@ -63,12 +65,13 @@ impl<S: SessionBuilder> SessionManager<S> {
             .as_secs();
 
         Self {
-            notify_tx,
+            notify_tx: notify_tx.clone(),
             connection_builder,
             shared_state: Arc::new(SharedSessionState {
                 started_at: Instant::now(),
                 last_db_update: AtomicU64::new(now_secs),
                 current_error_message: RwLock::new(String::new()),
+                channel_manager: ChannelManager::new(notify_tx),
             }),
         }
     }
