@@ -428,7 +428,7 @@ pub enum IdleSubsystem {
 }
 
 impl IdleSubsystem {
-    pub const NUM_SUBSYSTEMS: usize = 8;
+    pub const NUM_SUBSYSTEMS: usize = 9;
 }
 
 impl FromStr for IdleSubsystem {

@@ -19,12 +19,16 @@ pub struct SubsystemVersions {
 }
 
 impl SubsystemVersions {
+    fn bit_pos(subsystem: IdleSubsystem) -> usize {
+        (subsystem as u16).trailing_zeros() as usize
+    }
+
     pub fn get(&self, subsystem: IdleSubsystem) -> u32 {
         if subsystem == IdleSubsystem::Never {
             return 0;
         }
 
-        self.versions[subsystem as usize]
+        self.versions[Self::bit_pos(subsystem)]
     }
 
     fn bump(&mut self, subsystem: IdleSubsystem) {
@@ -32,14 +36,14 @@ impl SubsystemVersions {
             return;
         }
 
-        let version = &mut self.versions[subsystem as usize];
+        let version = &mut self.versions[Self::bit_pos(subsystem)];
         *version = version.wrapping_add(1);
     }
 
     pub fn is_behind(&mut self, new: &Self, filter: BitFlags<IdleSubsystem>) -> bool {
         for subsystem in filter {
-            let self_version = &mut self.versions[subsystem as usize];
-            let new_version = new.versions[subsystem as usize];
+            let self_version = &mut self.versions[Self::bit_pos(subsystem)];
+            let new_version = new.versions[Self::bit_pos(subsystem)];
 
             // new_version can wrap and end up lower than self_version
             if *self_version != new_version {
@@ -59,8 +63,8 @@ impl SubsystemVersions {
         let mut changed = IdleSubsystem::empty();
 
         for subsystem in filter {
-            let self_version = &mut self.versions[subsystem as usize];
-            let new_version = new.versions[subsystem as usize];
+            let self_version = &mut self.versions[Self::bit_pos(subsystem)];
+            let new_version = new.versions[Self::bit_pos(subsystem)];
 
             // new_version can wrap and end up lower than self_version
             if *self_version != new_version {

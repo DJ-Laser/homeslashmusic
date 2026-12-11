@@ -5,6 +5,7 @@ mod playback;
 mod playback_options;
 mod playlists;
 mod queue;
+mod reflection;
 mod status;
 
 use std::{
@@ -109,15 +110,6 @@ struct CommandContext<'a, S: SessionBuilder> {
     session: &'a mut ClientSession<S::Reader, S::Writer>,
 }
 
-fn unknown_command(command_name: &str, command_index: usize) -> ProtocolError {
-    ProtocolError {
-        kind: ErrorKind::Unknown,
-        command_index,
-        command: "",
-        message: format!("unknown command \"{command_name}\""),
-    }
-}
-
 pub async fn handle_command<L: MpdListener, S: SessionBuilder>(
     reader: &mut L::Reader,
     writer: &mut BufWriter<L::Writer>,
@@ -213,7 +205,6 @@ async fn handle_command_list<L: MpdListener, S: SessionBuilder>(
     Ok(ControlFlow::Continue(()))
 }
 
-#[expect(clippy::too_many_lines, reason = "Contains all mpd command names")]
 async fn handle_single_command<L: MpdListener, S: SessionBuilder>(
     allow_idle: bool,
     input: &mut str,
@@ -236,126 +227,13 @@ async fn handle_single_command<L: MpdListener, S: SessionBuilder>(
         session,
     };
 
-    macro_rules! handle_commands {
-        ($($module:ident :: $name:ident,)*) => { paste::paste! {{
-            $(
-            const [<CMD_ $module:upper _ $name:upper>]: &str = const {
-                let s = stringify!($name);
-                match s.as_bytes() {
-                    [b'r', b'#', rest @ ..] => match core::str::from_utf8(rest) {
-                        Ok(stripped) => stripped,
-                        Err(_) => unreachable!(),
-                    },
-                    _ => s,
-                }
-            };)*
-
-            match command_name {
-                $([<CMD_ $module:upper _ $name:upper>] => (
-                    [<CMD_ $module:upper _ $name:upper>],
-                    $module::$name(ctx).await.map(|()| ControlFlow::Continue(()))),
-                )*
-
-                "close" => ("close", Ok(ControlFlow::Break(()))),
-                "idle" => {
-                    ("idle", if allow_idle {
-                         handle_idle::<L, S>(reader.take(reader_limit), ctx).await
-                    } else {
-                        Ok(ControlFlow::Break(()))
-                    })
-                },
-
-                _ => return Err(unknown_command(command_name, command_index).into()),
-            }
-        }}}
-    }
-
-    let (command_name, res) = handle_commands! {
-        status::clearerror,
-        status::currentsong,
-        status::status,
-        status::stats,
-
-        playback_options::consume,
-        playback_options::crossfade,
-        playback_options::mixrampdb,
-        playback_options::mixrampdelay,
-        playback_options::random,
-        playback_options::repeat,
-        playback_options::single,
-        playback_options::setvol,
-        playback_options::getvol,
-        playback_options::replay_gain_mode,
-        playback_options::replay_gain_status,
-        playback_options::volume,
-
-        playback::next,
-        playback::pause,
-        playback::play,
-        playback::playid,
-        playback::previous,
-        playback::seek,
-        playback::seekid,
-        playback::seekcur,
-        playback::stop,
-
-        queue::add,
-        queue::addid,
-        queue::clear,
-        queue::delete,
-        queue::deleteid,
-        queue::r#move,
-        queue::moveid,
-        queue::playlist,
-        queue::playlistfind,
-        queue::playlistid,
-        queue::playlistinfo,
-        queue::playlistsearch,
-        queue::plchanges,
-        queue::plchangesposid,
-        queue::prio,
-        queue::prioid,
-        queue::rangeid,
-        queue::shuffle,
-        queue::swap,
-        queue::swapid,
-        queue::addtagid,
-        queue::cleartagid,
-
-        playlists::listplaylist,
-        playlists::listplaylistinfo,
-        playlists::searchplaylist,
-        playlists::listplaylists,
-        playlists::load,
-        playlists::playlistadd,
-        playlists::playlistclear,
-        playlists::playlistdelete,
-        playlists::playlistlength,
-        playlists::playlistmove,
-        playlists::rename,
-        playlists::rm,
-        playlists::save,
-
-        mounts::mount,
-        mounts::unmount,
-        mounts::listmounts,
-        mounts::listneighbors,
-
-        connection::kill,
-        connection::password,
-        connection::ping,
-        connection::binarylimit,
-        connection::tagtypes,
-        connection::protocol,
-        connection::stringnormalization,
-
-        channels::subscribe,
-        channels::unsubscribe,
-        channels::channels,
-        channels::readmessages,
-        channels::sendmessage,
-
-    };
+    let (command_name, res) = dispatch_registered_command::<L, S>(
+        command_name,
+        allow_idle,
+        reader.take(reader_limit),
+        ctx,
+    )
+    .await;
 
     match res {
         Err(CommandDispatchError::Io(error)) => Err(DispatchError::Io(error)),
@@ -385,7 +263,7 @@ async fn handle_idle<L: MpdListener, S: SessionBuilder>(
     }
 
     if !has_args {
-        filter = IdleSubsystem::empty();
+        filter = IdleSubsystem::all();
     }
 
     let mut line_buf = String::new();
@@ -418,4 +296,162 @@ async fn handle_idle<L: MpdListener, S: SessionBuilder>(
     }
 
     Ok(ControlFlow::Continue(()))
+}
+
+macro_rules! register_commands {
+    ($($module:ident :: $name:ident,)*) => {
+        paste::paste! {
+            $(
+                const [<CMD_ $module:upper _ $name:upper>]: &str = const {
+                    let s = stringify!($name);
+                    match s.as_bytes() {
+                        [b'r', b'#', rest @ ..] => match core::str::from_utf8(rest) {
+                            Ok(stripped) => stripped,
+                            Err(_) => unreachable!(),
+                        },
+                        _ => s,
+                    }
+                };
+            )*
+
+            pub const SUPPORTED_COMMANDS: &[&str] = &[
+                $([<CMD_ $module:upper _ $name:upper>],)*
+                "close",
+                "idle",
+            ];
+
+            async fn dispatch_registered_command<L, S>(
+                command_name: &str,
+                allow_idle: bool,
+                reader: smol::io::Take<&mut L::Reader>,
+                ctx: CommandContext<'_, S>,
+            ) -> (&'static str, Result<ControlFlow<()>, CommandDispatchError>)
+            where
+                L: MpdListener,
+                S: SessionBuilder,
+            {
+                match command_name {
+                    $(
+                        [<CMD_ $module:upper _ $name:upper>] => (
+                            [<CMD_ $module:upper _ $name:upper>],
+                            $module::$name(ctx).await.map(|()| ControlFlow::Continue(())),
+                        ),
+                    )*
+
+                    "close" => ("close", Ok(ControlFlow::Break(()))),
+                    "idle" => (
+                        "idle",
+                        if allow_idle {
+                            handle_idle::<L, S>(reader, ctx).await
+                        } else {
+                            Ok(ControlFlow::Break(()))
+                        },
+                    ),
+
+                    _ => (
+                        "",
+                        Err(
+                            CommandError {
+                                kind: ErrorKind::Unknown,
+                                message: format!("unknown command \"{command_name}\""),
+                            }
+                            .into(),
+                        ),
+                    ),
+                }
+            }
+        }
+    };
+}
+
+register_commands! {
+    status::clearerror,
+    status::currentsong,
+    status::status,
+    status::stats,
+
+    playback_options::consume,
+    playback_options::crossfade,
+    playback_options::mixrampdb,
+    playback_options::mixrampdelay,
+    playback_options::random,
+    playback_options::repeat,
+    playback_options::single,
+    playback_options::setvol,
+    playback_options::getvol,
+    playback_options::replay_gain_mode,
+    playback_options::replay_gain_status,
+    playback_options::volume,
+
+    playback::next,
+    playback::pause,
+    playback::play,
+    playback::playid,
+    playback::previous,
+    playback::seek,
+    playback::seekid,
+    playback::seekcur,
+    playback::stop,
+
+    queue::add,
+    queue::addid,
+    queue::clear,
+    queue::delete,
+    queue::deleteid,
+    queue::r#move,
+    queue::moveid,
+    queue::playlist,
+    queue::playlistfind,
+    queue::playlistid,
+    queue::playlistinfo,
+    queue::playlistsearch,
+    queue::plchanges,
+    queue::plchangesposid,
+    queue::prio,
+    queue::prioid,
+    queue::rangeid,
+    queue::shuffle,
+    queue::swap,
+    queue::swapid,
+    queue::addtagid,
+    queue::cleartagid,
+
+    playlists::listplaylist,
+    playlists::listplaylistinfo,
+    playlists::searchplaylist,
+    playlists::listplaylists,
+    playlists::load,
+    playlists::playlistadd,
+    playlists::playlistclear,
+    playlists::playlistdelete,
+    playlists::playlistlength,
+    playlists::playlistmove,
+    playlists::rename,
+    playlists::rm,
+    playlists::save,
+
+    mounts::mount,
+    mounts::unmount,
+    mounts::listmounts,
+    mounts::listneighbors,
+
+    connection::kill,
+    connection::password,
+    connection::ping,
+    connection::binarylimit,
+    connection::tagtypes,
+    connection::protocol,
+    connection::stringnormalization,
+
+    reflection::config,
+    reflection::commands,
+    reflection::notcommands,
+    reflection::urlhandlers,
+    reflection::decoders,
+
+    channels::subscribe,
+    channels::unsubscribe,
+    channels::channels,
+    channels::readmessages,
+    channels::sendmessage,
 }
