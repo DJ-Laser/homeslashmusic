@@ -10,7 +10,6 @@ mod status;
 
 use std::{
     io::{self, Write as _},
-    ops::ControlFlow,
     str::FromStr as _,
 };
 
@@ -110,16 +109,28 @@ struct CommandContext<'a, S: SessionBuilder> {
     session: &'a mut ClientSession<S::Reader, S::Writer>,
 }
 
+pub enum CommandOutcome {
+    Continue,
+    Silent,
+    Close,
+}
+
+impl CommandOutcome {
+    fn is_close(&self) -> bool {
+        matches!(self, CommandOutcome::Close)
+    }
+}
+
 pub async fn handle_command<L: MpdListener, S: SessionBuilder>(
     reader: &mut L::Reader,
     writer: &mut BufWriter<L::Writer>,
     session: &mut ClientSession<S::Reader, S::Writer>,
-) -> Result<ControlFlow<()>, DispatchError> {
+) -> Result<CommandOutcome, DispatchError> {
     let mut reader = reader.take(MAX_INPUT_BUFFER_SIZE);
 
     let mut input_buf = String::new();
     if reader.read_line(&mut input_buf).await? == 0 {
-        return Ok(ControlFlow::Break(()));
+        return Ok(CommandOutcome::Close);
     }
 
     match input_buf.trim_end() {
@@ -166,13 +177,13 @@ async fn handle_command_list<L: MpdListener, S: SessionBuilder>(
     mut reader: smol::io::Take<&mut L::Reader>,
     writer: &mut BufWriter<L::Writer>,
     session: &mut ClientSession<S::Reader, S::Writer>,
-) -> Result<ControlFlow<()>, DispatchError> {
+) -> Result<CommandOutcome, DispatchError> {
     let mut command_byte_spans = Vec::new();
 
     loop {
         let line_start = input_buf.len();
         if reader.read_line(input_buf).await? == 0 {
-            return Ok(ControlFlow::Break(()));
+            return Ok(CommandOutcome::Close);
         }
 
         let line_end = input_buf.len();
@@ -192,9 +203,9 @@ async fn handle_command_list<L: MpdListener, S: SessionBuilder>(
 
         if handle_single_command::<L, S>(false, command, idx, reader, reader_limit, writer, session)
             .await?
-            .is_break()
+            .is_close()
         {
-            return Ok(ControlFlow::Break(()));
+            return Ok(CommandOutcome::Close);
         }
 
         if mode == CommandListMode::WithListOk {
@@ -202,7 +213,7 @@ async fn handle_command_list<L: MpdListener, S: SessionBuilder>(
         }
     }
 
-    Ok(ControlFlow::Continue(()))
+    Ok(CommandOutcome::Continue)
 }
 
 async fn handle_single_command<L: MpdListener, S: SessionBuilder>(
@@ -213,7 +224,7 @@ async fn handle_single_command<L: MpdListener, S: SessionBuilder>(
     reader_limit: u64,
     writer: &mut BufWriter<L::Writer>,
     session: &mut ClientSession<S::Reader, S::Writer>,
-) -> Result<ControlFlow<()>, DispatchError> {
+) -> Result<CommandOutcome, DispatchError> {
     let mut tokenizer = Tokenizer::new(input);
     let command_name = tokenizer
         .command_name()
@@ -241,7 +252,9 @@ async fn handle_single_command<L: MpdListener, S: SessionBuilder>(
             command_error.with_context(command_index, command_name),
         )),
         Ok(cf) => {
-            writer.write_all(&output_buf).await?;
+            if command_name != "noidle" {
+                writer.write_all(&output_buf).await?;
+            }
             Ok(cf)
         }
     }
@@ -250,7 +263,7 @@ async fn handle_single_command<L: MpdListener, S: SessionBuilder>(
 async fn handle_idle<L: MpdListener, S: SessionBuilder>(
     mut reader: smol::io::Take<&mut L::Reader>,
     mut ctx: CommandContext<'_, impl SessionBuilder>,
-) -> Result<ControlFlow<()>, CommandDispatchError> {
+) -> Result<CommandOutcome, CommandDispatchError> {
     const NOIDLE: &str = "noidle";
 
     let mut filter = IdleSubsystem::empty();
@@ -272,21 +285,21 @@ async fn handle_idle<L: MpdListener, S: SessionBuilder>(
         async {
             reader.read_line(&mut line_buf).await?;
             if line_buf.trim_end() == NOIDLE {
-                Ok::<ControlFlow<()>, io::Error>(ControlFlow::Continue(()))
+                Ok::<CommandOutcome, io::Error>(CommandOutcome::Continue)
             } else {
-                Ok(ControlFlow::Break(()))
+                Ok(CommandOutcome::Close)
             }
         },
         async {
             ctx.session.wait_for_subsystem_change(filter).await;
-            Ok(ControlFlow::Continue(()))
+            Ok(CommandOutcome::Continue)
         },
     )
         .race()
         .await?
-        .is_break()
+        .is_close()
     {
-        return Ok(ControlFlow::Break(()));
+        return Ok(CommandOutcome::Close);
     }
 
     let changed = ctx.session.read_and_update_subsystems(filter);
@@ -295,7 +308,18 @@ async fn handle_idle<L: MpdListener, S: SessionBuilder>(
         writeln!(ctx.writer, "changed: {subsystem}")?;
     }
 
-    Ok(ControlFlow::Continue(()))
+    Ok(CommandOutcome::Continue)
+}
+
+async fn handle_noidle(
+    mut ctx: CommandContext<'_, impl SessionBuilder>,
+) -> Result<CommandOutcome, CommandDispatchError> {
+    let [] = ctx.args.fixed_params().map_err(|_| CommandError {
+        kind: ErrorKind::Unknown,
+        message: "unknown command \"noidle\"".into(),
+    })?;
+
+    Ok(CommandOutcome::Silent)
 }
 
 macro_rules! register_commands {
@@ -325,7 +349,7 @@ macro_rules! register_commands {
                 allow_idle: bool,
                 reader: smol::io::Take<&mut L::Reader>,
                 ctx: CommandContext<'_, S>,
-            ) -> (&'static str, Result<ControlFlow<()>, CommandDispatchError>)
+            ) -> (&'static str, Result<CommandOutcome, CommandDispatchError>)
             where
                 L: MpdListener,
                 S: SessionBuilder,
@@ -334,17 +358,25 @@ macro_rules! register_commands {
                     $(
                         [<CMD_ $module:upper _ $name:upper>] => (
                             [<CMD_ $module:upper _ $name:upper>],
-                            $module::$name(ctx).await.map(|()| ControlFlow::Continue(())),
+                            $module::$name(ctx).await.map(|()| CommandOutcome::Continue),
                         ),
                     )*
 
-                    "close" => ("close", Ok(ControlFlow::Break(()))),
+                    "close" => ("close", Ok(CommandOutcome::Close)),
                     "idle" => (
                         "idle",
                         if allow_idle {
                             handle_idle::<L, S>(reader, ctx).await
                         } else {
-                            Ok(ControlFlow::Break(()))
+                            Ok(CommandOutcome::Close)
+                        },
+                    ),
+                    "noidle" => (
+                        "noidle",
+                        if allow_idle {
+                            handle_noidle(ctx).await
+                        } else {
+                            Ok(CommandOutcome::Close)
                         },
                     ),
 

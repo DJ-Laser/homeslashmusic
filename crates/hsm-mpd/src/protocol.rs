@@ -6,12 +6,12 @@ mod tokenizer;
 
 pub use args::*;
 
-use std::{fmt::Write as _, io, ops::ControlFlow};
+use std::{fmt::Write as _, io};
 
 use smol::io::{AsyncWriteExt as _, BufWriter};
 
 use crate::{
-    protocol::commands::{DispatchError, handle_command},
+    protocol::commands::{CommandOutcome, DispatchError, handle_command},
     session::ClientSession,
     transport::{MpdListener, SessionBuilder},
 };
@@ -39,10 +39,11 @@ pub async fn handle_client<L: MpdListener, S: SessionBuilder>(
                 _ = writeln!(error_buf, "{error}");
                 writer.write_all(error_buf.as_bytes()).await?;
             }
-            Ok(ControlFlow::Continue(())) => {
+            Ok(CommandOutcome::Continue) => {
                 writer.write_all("OK\n".as_bytes()).await?;
             }
-            Ok(ControlFlow::Break(())) => {
+            Ok(CommandOutcome::Silent) => {}
+            Ok(CommandOutcome::Close) => {
                 writer.flush().await?;
                 return Ok(());
             }
