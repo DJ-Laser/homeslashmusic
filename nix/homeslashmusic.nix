@@ -12,6 +12,9 @@ rustPlatform.buildRustPackage rec {
 
   cargoLock = {
     lockFile = ../Cargo.lock;
+    outputHashes = {
+      "async-watch-0.3.1" = "sha256-v0dQpX0P/0iyvCege+dbhn1XCbEsxU+9YpseNol3Id0=";
+    };
   };
 
   nativeBuildInputs = [pkg-config];
