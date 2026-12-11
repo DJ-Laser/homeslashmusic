@@ -1,3 +1,4 @@
+mod channels;
 mod connection;
 mod mounts;
 mod playback;
@@ -347,6 +348,13 @@ async fn handle_single_command<L: MpdListener, S: SessionBuilder>(
         connection::tagtypes,
         connection::protocol,
         connection::stringnormalization,
+
+        channels::subscribe,
+        channels::unsubscribe,
+        channels::channels,
+        channels::readmessages,
+        channels::sendmessage,
+
     };
 
     match res {
