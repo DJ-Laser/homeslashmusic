@@ -325,13 +325,17 @@ impl TrackListInterface for MprisImpl {
         Ok(())
     }
 
-    async fn remove_track(&self, _track_id: mpris_server::TrackId) -> fdo::Result<()> {
-        todo!()
+    async fn remove_track(&self, track_id: mpris_server::TrackId) -> fdo::Result<()> {
+        self.handle
+            .player
+            .remove_tracks(vec![from_real_dbus_track_id(&track_id)?])
+            .await?;
+        Ok(())
     }
 
     async fn go_to(&self, track_id: mpris_server::TrackId) -> fdo::Result<()> {
         let track_id = from_real_dbus_track_id(&track_id)?;
-        self.handle.player.go_to_track(track_id).await;
+        self.handle.player.go_to_track(track_id).await?;
         Ok(())
     }
 

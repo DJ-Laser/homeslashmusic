@@ -76,6 +76,12 @@ define_requests! {
     /// The id of all queued tracks will be returned.
     LoadTracks(InsertPosition, InsertItem) -> Vec<QueuedTrackId>;
 
+    /// Move tracks already in the queue to a new position.
+    MoveTracks(InsertPosition, Vec<QueuedTrackId>) -> ();
+
+    /// Remove tracks from the queue.
+    RemoveTracks(Vec<QueuedTrackId>) -> ();
+
     // ##############
     // ## Dataabse ##
     // ##############

@@ -24,7 +24,9 @@ use crate::{
         },
         decoder::{LoadTrackError, TrackDecoder},
         output::{PlayerAudioOutput, SourceQueue, SourceQueueState},
-        track_list::{QueueTrackData, TrackList},
+        track_list::{
+            InsertTracksOutcome, MoveTracksOutcome, QueueTrackData, RemoveTracksOutcome, TrackList,
+        },
     },
     config::player::{PlayerConfig, ReplayGainMode},
     database::ReplayGain,
@@ -37,6 +39,9 @@ pub enum PlayerError {
 
     #[error("Track id {0} not in track list")]
     TrackIdNotFound(QueuedTrackId),
+
+    #[error("Track id {0} listed multiple times in a queue modification request.")]
+    DuplicateTrackId(QueuedTrackId),
 
     #[error("Track index {0} greater than length of track list")]
     TrackIndexNotFound(u64),
@@ -223,7 +228,8 @@ impl Player {
         }
     }
 
-    async fn queue_next_track(&self) {
+    /// Preload the next track into the source queue without skipping the playing source.
+    async fn preload_next_track(&self) {
         let current_track_index = self.current_track_index.load(Ordering::Acquire);
         let loop_next = match self.loop_mode() {
             LoopMode::Off => current_track_index + 1 < self.tracks.len(),
@@ -241,56 +247,72 @@ impl Player {
         }
     }
 
-    /// If `use_queued` is true this function will use the source waiting in queue instead of reloading the current track.
-    /// Because this function queues the next track, `use_queued` should only be true if the `current_track_index` is exactly one more.
-    /// than the last call to `queue_current_track`.
-    async fn queue_current_track(&self, use_queued: bool) {
+    /// Load the current track into the source queue and skip the playing source.
+    async fn load_current_track(&self) {
         let current_track_index = self.current_track_index.load(Ordering::Acquire);
         let Some(current_track) = self.tracks.get_queue_track(current_track_index) else {
             return;
         };
 
-        let load_necessary = {
+        {
             let mut source_queue = self.source_queue.lock();
             match *source_queue {
-                // Skip the current track so the queued one plays
+                // Skip the current source and remove the queued source
                 SourceQueueState::Queued(_) => {
                     self.controls.skip_one();
-                    if !use_queued {
-                        source_queue.invalidate();
-                    }
-
-                    !use_queued
+                    source_queue.invalidate();
                 }
 
-                // No queued track means the current track ended and the next (queued) track began playing
-                // If `use_queued` is false skip and load a new track
+                // Skip the current source
                 SourceQueueState::Playing => {
-                    if !use_queued {
-                        self.controls.skip_current();
-                    }
-
-                    !use_queued
+                    self.controls.skip_current();
                 }
 
-                // No track playing, load the current track
-                SourceQueueState::None => true,
+                // Source queue is empty and ready for load
+                SourceQueueState::None => (),
             }
+        }
+
+        self.queue_track(current_track, true).await;
+        self.preload_next_track().await;
+    }
+
+    /// Load the current track into the source queue and skip the playing source.
+    /// Uses the currently queued track if present, so only use this method for skipping one forward.
+    async fn advance_source_queue(&self) {
+        let current_track_index = self.current_track_index.load(Ordering::Acquire);
+        let Some(current_track) = self.tracks.get_queue_track(current_track_index) else {
+            return;
+        };
+
+        let load_necessary = match *self.source_queue.lock() {
+            // Skip the current track so the queued one plays
+            SourceQueueState::Queued(_) => {
+                self.controls.skip_one();
+
+                false
+            }
+
+            // No queued track means the current track ended and the next (queued) track began playing
+            SourceQueueState::Playing => false,
+
+            // Squrce queue is empty, needs load
+            SourceQueueState::None => true,
         };
 
         if load_necessary {
             self.queue_track(current_track, true).await;
         }
 
-        self.queue_next_track().await;
+        self.preload_next_track().await;
     }
 
-    async fn stop_or_wrap_track(&self, reverse: bool) {
+    async fn stop_or_wrap_track(&self, reverse: bool, load_new: bool) {
         let should_loop = self.controls.loop_mode() != LoopMode::Off;
 
         // Don't skip to end if loop is off
         let new_index = if should_loop && reverse {
-            self.tracks.len() - 1
+            self.tracks.len().saturating_sub(1)
         } else {
             0
         };
@@ -299,7 +321,11 @@ impl Player {
 
         if should_loop {
             if !self.is_stopped() {
-                self.queue_current_track(false).await;
+                if reverse || load_new {
+                    self.load_current_track().await;
+                } else {
+                    self.advance_source_queue().await;
+                }
             }
         } else {
             self.stop();
@@ -366,7 +392,7 @@ impl Player {
                 return;
             }
 
-            self.queue_current_track(false).await;
+            self.load_current_track().await;
         }
 
         self.set_playback_state(PlaybackState::Playing);
@@ -415,7 +441,7 @@ impl Player {
         self.emit_current_track_at_start();
 
         if !self.is_stopped() {
-            self.queue_current_track(false).await;
+            self.load_current_track().await;
         }
 
         Ok(())
@@ -434,7 +460,7 @@ impl Player {
         self.emit_current_track_at_start();
 
         if !self.is_stopped() {
-            self.queue_current_track(false).await;
+            self.load_current_track().await;
         }
 
         Ok(())
@@ -444,9 +470,9 @@ impl Player {
         let new_index = 1 + self.current_track_index.fetch_add(1, Ordering::Release);
 
         if new_index >= self.tracks.len() {
-            self.stop_or_wrap_track(false).await;
+            self.stop_or_wrap_track(false, false).await;
         } else if !self.is_stopped() {
-            self.queue_current_track(true).await;
+            self.advance_source_queue().await;
         }
 
         self.emit_current_track_at_start();
@@ -461,13 +487,13 @@ impl Player {
             let current_index = self.current_track_index.load(Ordering::Acquire);
 
             if current_index == 0 {
-                self.stop_or_wrap_track(true).await;
+                self.stop_or_wrap_track(true, true).await;
             } else {
                 self.current_track_index
                     .store(current_index - 1, Ordering::Release);
 
                 if !self.is_stopped() {
-                    self.queue_current_track(false).await;
+                    self.load_current_track().await;
                 }
             }
 
@@ -495,7 +521,7 @@ impl Player {
             self.emit(hsm_ipc::Event::QueueModified);
 
             if !self.is_stopped() {
-                self.queue_next_track().await;
+                self.preload_next_track().await;
             }
         }
     }
@@ -509,7 +535,7 @@ impl Player {
 
         if loop_mode != prev_mode {
             if !self.is_stopped() {
-                self.queue_next_track().await;
+                self.preload_next_track().await;
             }
 
             self.emit_controls(ControlsEvent::LoopMode(loop_mode));
@@ -525,7 +551,7 @@ impl Player {
 
         if single_mode != prev_mode {
             if !self.is_stopped() {
-                self.queue_next_track().await;
+                self.preload_next_track().await;
             }
 
             self.emit_controls(ControlsEvent::SingleMode(single_mode));
@@ -616,25 +642,98 @@ impl Player {
             })
             .collect();
 
-        let (new_current_index, added_ids, needs_load) =
-            self.tracks
-                .insert_tracks(current_index, position, tracks, set_as_current)?;
+        let InsertTracksOutcome {
+            inserted_ids,
+            new_current_index,
+            current_track_changed,
+            next_track_changed,
+        } = self
+            .tracks
+            .insert_tracks(current_index, position, tracks, set_as_current)?;
 
         self.current_track_index
             .store(new_current_index, Ordering::Release);
 
         self.emit(hsm_ipc::Event::QueueModified);
 
-        if needs_load {
+        if current_track_changed {
             if !self.is_stopped() {
-                self.queue_current_track(false).await;
+                self.load_current_track().await;
             }
 
             self.emit_current_track_at_start();
-        } else if !self.is_stopped() {
-            self.queue_current_track(true).await;
+        } else if next_track_changed && !self.is_stopped() {
+            self.preload_next_track().await;
         }
 
-        Ok(added_ids)
+        Ok(inserted_ids)
+    }
+
+    pub async fn move_tracks(
+        &self,
+        position: InsertPosition,
+        tracks: Vec<QueuedTrackId>,
+    ) -> Result<(), PlayerError> {
+        let current_index = self.current_track_index.load(Ordering::Acquire);
+        let MoveTracksOutcome {
+            first_missing_id,
+            first_duplicate_id,
+            new_current_index,
+            next_track_changed,
+        } = self.tracks.move_tracks(current_index, position, tracks)?;
+
+        self.current_track_index
+            .store(new_current_index, Ordering::Release);
+
+        self.emit(hsm_ipc::Event::QueueModified);
+
+        if next_track_changed && !self.is_stopped() {
+            self.preload_next_track().await;
+        }
+
+        if let Some(first_missing_id) = first_missing_id {
+            return Err(PlayerError::TrackIdNotFound(first_missing_id));
+        } else if let Some(first_duplicate_id) = first_duplicate_id {
+            return Err(PlayerError::DuplicateTrackId(first_duplicate_id));
+        }
+
+        Ok(())
+    }
+
+    pub async fn remove_tracks(&self, tracks: Vec<QueuedTrackId>) -> Result<(), PlayerError> {
+        let current_index = self.current_track_index.load(Ordering::Acquire);
+        let RemoveTracksOutcome {
+            first_missing_id,
+            new_current_index,
+            queue_became_empty,
+            current_track_removed,
+            next_track_changed,
+        } = self.tracks.remove_tracks(current_index, tracks);
+
+        self.current_track_index
+            .store(new_current_index, Ordering::Release);
+
+        self.emit(hsm_ipc::Event::QueueModified);
+
+        if queue_became_empty {
+            self.stop();
+            self.emit_current_track_at_start();
+        } else if current_track_removed {
+            if new_current_index >= self.tracks.len() {
+                self.stop_or_wrap_track(false, true).await;
+            } else if !self.is_stopped() {
+                self.load_current_track().await;
+            }
+
+            self.emit_current_track_at_start();
+        } else if next_track_changed && !self.is_stopped() {
+            self.preload_next_track().await;
+        }
+
+        if let Some(first_missing_id) = first_missing_id {
+            return Err(PlayerError::TrackIdNotFound(first_missing_id));
+        }
+
+        Ok(())
     }
 }

@@ -1,4 +1,5 @@
 use std::{
+    collections::{HashMap, HashSet},
     ops::Index,
     sync::{
         Arc, Mutex,
@@ -201,6 +202,18 @@ impl TrackListInner {
         self.track_list
             .get(*self.shuffled_track_indicies.get(index)?)
     }
+
+    pub fn get_shuffled_track_ids(&self) -> Vec<QueuedTrackId> {
+        self.shuffled_track_indicies
+            .iter()
+            .copied()
+            .map(|idx| self.track_list[idx].id)
+            .collect()
+    }
+
+    pub fn get_track_ids_set(&self) -> HashSet<QueuedTrackId> {
+        self.track_list.iter().map(|track| track.id).collect()
+    }
 }
 
 impl Index<usize> for TrackListInner {
@@ -301,14 +314,57 @@ impl TrackList {
         self.len.store(0, Ordering::Release);
     }
 
-    /// Returns the new position of `current_index`, the id of the first added track, and whether the current track changed.
+    pub fn get_track_ids(&self) -> Vec<QueuedTrackId> {
+        let inner = self.inner.lock().unwrap();
+
+        inner.track_list.iter().map(|track| track.id).collect()
+    }
+
+    pub fn get_tracks(&self) -> Vec<QueuedTrack> {
+        let inner = self.inner.lock().unwrap();
+
+        inner.track_list.iter().map(Into::into).collect()
+    }
+
+    pub fn update_gain_factors(&self, mut calc: impl FnMut(&ReplayGain) -> (f32, f32)) {
+        let inner = self.inner.lock().unwrap();
+        for track in &inner.track_list {
+            let (factor, max_factor) = calc(&track.replay_gain);
+            track.gain_factors.set(factor, max_factor);
+        }
+    }
+}
+
+pub struct InsertTracksOutcome {
+    pub inserted_ids: Vec<QueuedTrackId>,
+    pub new_current_index: usize,
+    pub current_track_changed: bool,
+    pub next_track_changed: bool,
+}
+
+pub struct MoveTracksOutcome {
+    pub first_missing_id: Option<QueuedTrackId>,
+    pub first_duplicate_id: Option<QueuedTrackId>,
+    pub new_current_index: usize,
+    pub next_track_changed: bool,
+}
+
+pub struct RemoveTracksOutcome {
+    pub first_missing_id: Option<QueuedTrackId>,
+    pub new_current_index: usize,
+    pub queue_became_empty: bool,
+    pub current_track_removed: bool,
+    pub next_track_changed: bool,
+}
+
+impl TrackList {
     pub fn insert_tracks(
         &self,
         current_index: usize,
         position: InsertPosition,
         tracks: Vec<ProcessedInsertTrackData>,
         set_as_current: bool,
-    ) -> Result<(usize, Vec<QueuedTrackId>, bool), PlayerError> {
+    ) -> Result<InsertTracksOutcome, PlayerError> {
         #[expect(clippy::unwrap_in_result, reason = "Mutex poison is fatal")]
         let mut inner = self.inner.lock().unwrap();
 
@@ -318,6 +374,11 @@ impl TrackList {
             .get(current_index)
             .copied()
             .unwrap_or(0);
+
+        let old_next_id = (!track_list_started_empty).then(|| {
+            let next_visible = (current_index + 1) % inner.len();
+            inner.track_list[inner.shuffled_track_indicies[next_visible]].id
+        });
 
         let find_track_index = |track_id: QueuedTrackId| -> Result<usize, PlayerError> {
             inner
@@ -380,32 +441,265 @@ impl TrackList {
             })
             .unwrap_or(0);
 
+        let new_next_id = (!inner.is_empty()).then(|| {
+            let next_visible = (new_current_index + 1) % inner.len();
+            inner.track_list[inner.shuffled_track_indicies[next_visible]].id
+        });
+
         self.len.store(inner.len(), Ordering::Release);
 
         if track_list_started_empty {
-            Ok((0, inserted_ids, !inner.is_empty()))
+            Ok(InsertTracksOutcome {
+                inserted_ids,
+                new_current_index: 0,
+                current_track_changed: !inner.is_empty(),
+                next_track_changed: old_next_id != new_next_id,
+            })
         } else {
-            Ok((new_current_index, inserted_ids, set_as_current))
+            Ok(InsertTracksOutcome {
+                inserted_ids,
+                new_current_index,
+                current_track_changed: set_as_current,
+                next_track_changed: old_next_id != new_next_id,
+            })
         }
     }
 
-    pub fn get_track_ids(&self) -> Vec<QueuedTrackId> {
-        let inner = self.inner.lock().unwrap();
+    fn resolve_move_insert_index(
+        position: InsertPosition,
+        original_ids: &[QueuedTrackId],
+        current_id: QueuedTrackId,
+        moving_set: &HashSet<QueuedTrackId>,
+    ) -> usize {
+        let anchor_idx = match position {
+            InsertPosition::Start => 0,
+            InsertPosition::Before(anchor_id) => original_ids
+                .iter()
+                .position(|&id| id == anchor_id)
+                .unwrap_or(0),
+            InsertPosition::After(anchor_id) => original_ids
+                .iter()
+                .position(|&id| id == anchor_id)
+                .map_or(original_ids.len(), |i| i + 1),
+            InsertPosition::BeforeCurrent => original_ids
+                .iter()
+                .position(|&id| id == current_id)
+                .unwrap_or(0),
+            InsertPosition::AfterCurrent => original_ids
+                .iter()
+                .position(|&id| id == current_id)
+                .map_or(original_ids.len(), |i| i + 1),
+            InsertPosition::End => original_ids.len(),
+        };
 
-        inner.track_list.iter().map(|track| track.id).collect()
+        let removed_before = original_ids[..anchor_idx]
+            .iter()
+            .filter(|id| moving_set.contains(id))
+            .count();
+
+        anchor_idx - removed_before
     }
 
-    pub fn get_tracks(&self) -> Vec<QueuedTrack> {
-        let inner = self.inner.lock().unwrap();
+    fn move_impl<T>(
+        insert_index: usize,
+        items: &mut Vec<T>,
+        map_id: impl Fn(&T) -> QueuedTrackId,
+        moving_set: &HashSet<QueuedTrackId>,
+        move_ids: &[QueuedTrackId],
+    ) {
+        let mut extracted_ids: HashMap<_, _> = items
+            .extract_if(.., |item| moving_set.contains(&map_id(item)))
+            .map(|item| (map_id(&item), item))
+            .collect();
 
-        inner.track_list.iter().map(Into::into).collect()
+        items.splice(
+            insert_index..insert_index,
+            move_ids.iter().filter_map(|id| extracted_ids.remove(id)),
+        );
     }
 
-    pub fn update_gain_factors(&self, mut calc: impl FnMut(&ReplayGain) -> (f32, f32)) {
-        let inner = self.inner.lock().unwrap();
-        for track in &inner.track_list {
-            let (factor, max_factor) = calc(&track.replay_gain);
-            track.gain_factors.set(factor, max_factor);
+    pub fn move_tracks(
+        &self,
+        current_index: usize,
+        position: InsertPosition,
+        tracks: Vec<QueuedTrackId>,
+    ) -> Result<MoveTracksOutcome, PlayerError> {
+        #[expect(clippy::unwrap_in_result, reason = "Mutex poison is fatal")]
+        let mut inner = self.inner.lock().unwrap();
+        let inner = &mut *inner;
+
+        if inner.is_empty() {
+            return Ok(MoveTracksOutcome {
+                first_missing_id: tracks.into_iter().next(),
+                first_duplicate_id: None,
+                new_current_index: 0,
+                next_track_changed: false,
+            });
+        }
+
+        // Verify anchor position
+        if let InsertPosition::Before(id) | InsertPosition::After(id) = position
+            && !inner.track_list.iter().any(|t| t.id == id)
+        {
+            return Err(PlayerError::TrackIdNotFound(id));
+        }
+
+        let old_shuffled_track_ids = inner.get_shuffled_track_ids();
+        let old_current_id = inner[current_index].id;
+        let old_next_id = inner[(current_index + 1) % inner.len()].id;
+
+        let existing_ids_set = inner.get_track_ids_set();
+        let mut moving_set = HashSet::with_capacity(tracks.len());
+        let mut move_ids = Vec::with_capacity(tracks.len());
+        let mut first_missing_id = None;
+        let mut first_duplicate_id = None;
+
+        for move_id in tracks {
+            if !moving_set.insert(move_id) {
+                if first_duplicate_id.is_none() {
+                    first_duplicate_id = Some(move_id);
+                }
+
+                continue;
+            }
+
+            if existing_ids_set.contains(&move_id) {
+                move_ids.push(move_id);
+            } else if first_missing_id.is_none() {
+                first_missing_id = Some(move_id);
+            }
+        }
+
+        if move_ids.is_empty() {
+            return Ok(MoveTracksOutcome {
+                first_missing_id,
+                first_duplicate_id,
+                new_current_index: current_index,
+                next_track_changed: false,
+            });
+        }
+
+        let insert_index = Self::resolve_move_insert_index(
+            position,
+            &old_shuffled_track_ids,
+            old_current_id,
+            &moving_set,
+        );
+
+        if self.shuffle_enabled() {
+            Self::move_impl(
+                insert_index,
+                &mut inner.shuffled_track_indicies,
+                |&index| inner.track_list[index].id,
+                &moving_set,
+                &move_ids,
+            );
+        } else {
+            Self::move_impl(
+                insert_index,
+                &mut inner.track_list,
+                |track| track.id,
+                &moving_set,
+                &move_ids,
+            );
+        }
+
+        let new_current_index = inner
+            .shuffled_track_indicies
+            .iter()
+            .position(|&index| inner.track_list[index].id == old_current_id)
+            .unwrap_or(0);
+
+        let new_next_id = inner[(new_current_index + 1) % inner.len()].id;
+
+        Ok(MoveTracksOutcome {
+            first_missing_id,
+            first_duplicate_id,
+            new_current_index,
+            next_track_changed: old_next_id != new_next_id,
+        })
+    }
+
+    pub fn remove_tracks(
+        &self,
+        current_index: usize,
+        tracks: Vec<QueuedTrackId>,
+    ) -> RemoveTracksOutcome {
+        let mut inner = self.inner.lock().unwrap();
+
+        if inner.is_empty() {
+            return RemoveTracksOutcome {
+                new_current_index: 0,
+                queue_became_empty: false,
+                current_track_removed: false,
+                next_track_changed: false,
+                first_missing_id: tracks.into_iter().next(),
+            };
+        }
+
+        let old_shuffled_track_ids = inner.get_shuffled_track_ids();
+        let old_current_id = inner[current_index].id;
+        let old_next_id = inner[(current_index + 1) % inner.len()].id;
+
+        let existing_ids_set = inner.get_track_ids_set();
+        let first_missing_id = tracks
+            .iter()
+            .find(|id| !existing_ids_set.contains(id))
+            .copied();
+
+        let remove_set: HashSet<QueuedTrackId> = tracks.into_iter().collect();
+        inner
+            .track_list
+            .retain(|track| !remove_set.contains(&track.id));
+
+        let id_to_unshuffled: HashMap<_, _> = inner
+            .track_list
+            .iter()
+            .enumerate()
+            .map(|(idx, track)| (track.id, idx))
+            .collect();
+
+        inner.shuffled_track_indicies = old_shuffled_track_ids
+            .iter()
+            .filter_map(|id| id_to_unshuffled.get(id))
+            .copied()
+            .collect();
+
+        self.len.store(inner.len(), Ordering::Release);
+
+        if inner.track_list.is_empty() {
+            return RemoveTracksOutcome {
+                new_current_index: 0,
+                queue_became_empty: true,
+                current_track_removed: true,
+                next_track_changed: true,
+                first_missing_id,
+            };
+        }
+
+        let existing_ids_set = inner.get_track_ids_set();
+        let mut new_current_index = inner.len();
+
+        for &search_id in &old_shuffled_track_ids[current_index..] {
+            if existing_ids_set.contains(&search_id)
+                && let Some(index) = inner
+                    .shuffled_track_indicies
+                    .iter()
+                    .position(|&index| inner.track_list[index].id == search_id)
+            {
+                new_current_index = index;
+                break;
+            }
+        }
+
+        let new_next_id = inner[(new_current_index + 1) % inner.len()].id;
+
+        RemoveTracksOutcome {
+            new_current_index,
+            queue_became_empty: false,
+            current_track_removed: remove_set.contains(&old_current_id),
+            next_track_changed: old_next_id != new_next_id,
+            first_missing_id,
         }
     }
 }

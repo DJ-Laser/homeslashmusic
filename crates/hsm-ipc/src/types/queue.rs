@@ -30,7 +30,7 @@ pub enum InsertPosition {
 
 /// A unique id given to an instance of a `Track` in the queue.
 /// If there are multiple instances of the same track, each will have a different `QueuedTrackId`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct QueuedTrackId(pub u64);
 
 impl Display for QueuedTrackId {

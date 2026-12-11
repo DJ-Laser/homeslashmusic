@@ -109,7 +109,14 @@ pub async fn run_ipc_server(handle: AppHandle) -> Result<(), IpcServerError> {
 impl From<PlayerError> for hsm_ipc::ProtocolError {
     fn from(value: PlayerError) -> Self {
         match value {
-            PlayerError::TrackIdNotFound(_) => hsm_ipc::ProtocolError::NotFound(value.to_string()),
+            PlayerError::TrackIdNotFound(_) | PlayerError::TrackIndexNotFound(_) => {
+                hsm_ipc::ProtocolError::NotFound(value.to_string())
+            }
+
+            PlayerError::DuplicateTrackId(_) => {
+                hsm_ipc::ProtocolError::Arguments(value.to_string())
+            }
+
             _ => hsm_ipc::ProtocolError::Server(value.to_string()),
         }
     }
@@ -358,6 +365,24 @@ impl RequestHandler for AppHandle {
         let queued_ids = self.player.insert_tracks(position, tracks, false).await?;
 
         Ok(queued_ids)
+    }
+
+    async fn handle_move_tracks(
+        &self,
+        requests::MoveTracks(position, tracks): requests::MoveTracks,
+    ) -> Result<(), hsm_ipc::ProtocolError> {
+        self.player.move_tracks(position, tracks).await?;
+
+        Ok(())
+    }
+
+    async fn handle_remove_tracks(
+        &self,
+        requests::RemoveTracks(tracks): requests::RemoveTracks,
+    ) -> Result<(), hsm_ipc::ProtocolError> {
+        self.player.remove_tracks(tracks).await?;
+
+        Ok(())
     }
 
     async fn handle_update_database(
