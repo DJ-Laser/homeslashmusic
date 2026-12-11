@@ -1,4 +1,7 @@
-use std::{fmt::Display, num::ParseIntError, range::Range, str::FromStr, time::Duration};
+use std::{
+    collections::HashSet, fmt::Display, num::ParseIntError, range::Range, str::FromStr,
+    time::Duration,
+};
 
 use enumflags2::bitflags;
 use hsm_ipc::{InsertPosition, QueuedTrackId, SeekPosition};
@@ -136,8 +139,9 @@ pub fn parse_insert_position(
     s: &str,
     queue: &[QueuedTrackId],
     current_id: Option<QueuedTrackId>,
+    move_ids: Option<&[QueuedTrackId]>,
 ) -> Result<InsertPosition, CommandError> {
-    if let Some(rest) = s.strip_prefix('+') {
+    let target_idx = if let Some(rest) = s.strip_prefix('+') {
         let current_idx = current_id
             .and_then(|id| queue.iter().position(|&qid| qid == id))
             .ok_or_else(|| CommandError {
@@ -150,13 +154,7 @@ pub fn parse_insert_position(
             return Ok(InsertPosition::AfterCurrent);
         }
 
-        queue
-            .get(current_idx.saturating_add(offset))
-            .map(|&id| InsertPosition::After(id))
-            .ok_or_else(|| CommandError {
-                kind: ErrorKind::Arg,
-                message: format!("Number too large: {offset}"),
-            })
+        current_idx + offset
     } else if let Some(rest) = s.strip_prefix('-') {
         let current_idx = current_id
             .and_then(|id| queue.iter().position(|&qid| qid == id))
@@ -172,27 +170,45 @@ pub fn parse_insert_position(
 
         current_idx
             .checked_sub(offset)
-            .and_then(|idx| queue.get(idx))
-            .map(|&id| InsertPosition::Before(id))
             .ok_or_else(|| CommandError {
                 kind: ErrorKind::Arg,
                 message: format!("Number too large: {offset}"),
-            })
+            })?
     } else {
-        let pos = parse_unsigned_int(s)? as usize;
+        parse_unsigned_int(s)? as usize
+    };
 
-        if pos == 0 {
-            Ok(InsertPosition::Start)
-        } else if pos == queue.len() {
-            Ok(InsertPosition::End)
-        } else if let Some(&id) = queue.get(pos) {
-            Ok(InsertPosition::Before(id))
-        } else {
-            Err(CommandError {
+    if let Some(move_ids) = move_ids {
+        if target_idx + move_ids.len() > queue.len() {
+            return Err(CommandError {
                 kind: ErrorKind::Arg,
-                message: format!("Number too large: {pos}"),
-            })
+                message: "Bad song index".into(),
+            });
         }
+
+        let moving_set: HashSet<_> = move_ids.iter().copied().collect();
+        let remaining: Vec<_> = queue
+            .iter()
+            .copied()
+            .filter(|id| !moving_set.contains(id))
+            .collect();
+
+        Ok(match remaining.get(target_idx) {
+            Some(&anchor_id) => InsertPosition::Before(anchor_id),
+            None => InsertPosition::End,
+        })
+    } else {
+        if target_idx > queue.len() {
+            return Err(CommandError {
+                kind: ErrorKind::Arg,
+                message: "Bad song index".into(),
+            });
+        }
+
+        Ok(match queue.get(target_idx) {
+            Some(&anchor_id) => InsertPosition::Before(anchor_id),
+            None => InsertPosition::End,
+        })
     }
 }
 

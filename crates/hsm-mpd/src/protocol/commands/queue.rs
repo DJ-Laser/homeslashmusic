@@ -49,7 +49,7 @@ where
             let queue = res.take(queue)?;
             let current_track = res.take(current_track)?;
 
-            let position = parse_insert_position(position, &queue, current_track)?;
+            let position = parse_insert_position(position, &queue, current_track, None)?;
             let mut search = res.take(search)?;
 
             (position, search.items.pop().map(Into::into))
@@ -205,10 +205,11 @@ async fn move_impl(
     let queue = res.take(queue)?;
     let current_track = res.take(current_track)?;
 
-    let position = parse_insert_position(position, &queue, current_track)?;
+    let move_ids = get_tracks(&queue)?;
+    let position = parse_insert_position(position, &queue, current_track, Some(&move_ids))?;
 
     ctx.session
-        .send(requests::MoveTracks(get_tracks(&queue)?, position))
+        .send(requests::MoveTracks(move_ids, position))
         .await?;
 
     Ok(())
