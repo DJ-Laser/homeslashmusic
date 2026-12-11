@@ -1,5 +1,6 @@
 use std::{fmt::Display, num::ParseIntError, range::Range, str::FromStr, time::Duration};
 
+use enumflags2::bitflags;
 use hsm_ipc::{InsertPosition, QueuedTrackId, SeekPosition};
 use num_traits::Signed as _;
 
@@ -409,6 +410,8 @@ impl FromStr for SongRange {
     }
 }
 
+#[bitflags]
+#[repr(u16)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum IdleSubsystem {
     Database,
@@ -417,7 +420,7 @@ pub enum IdleSubsystem {
     Playlist,
     Player,
     Mixer,
-    Output,
+    AudioOutput,
     Options,
 
     /// Variant for all valid subsystem names that homeslashmusic will never notify.
@@ -439,7 +442,7 @@ impl FromStr for IdleSubsystem {
             "playlist" => Ok(Self::Playlist),
             "player" => Ok(Self::Player),
             "mixer" => Ok(Self::Mixer),
-            "output" => Ok(Self::Output),
+            "output" => Ok(Self::AudioOutput),
             "options" => Ok(Self::Options),
             "partition" | "sticker" | "subscription" | "message" | "neighbor" | "mount" => {
                 Ok(Self::Never)
@@ -461,9 +464,35 @@ impl Display for IdleSubsystem {
             Self::Playlist => write!(f, "playlist"),
             Self::Player => write!(f, "player"),
             Self::Mixer => write!(f, "mixer"),
-            Self::Output => write!(f, "output"),
+            Self::AudioOutput => write!(f, "output"),
             Self::Options => write!(f, "options"),
             Self::Never => Ok(()),
+        }
+    }
+}
+
+#[bitflags]
+#[repr(u16)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProtocolFeature {
+    HidePlaylistsInRoot,
+}
+
+impl FromStr for ProtocolFeature {
+    type Err = ();
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "hide_playlists_in_root" => Ok(Self::HidePlaylistsInRoot),
+            _ => Err(()),
+        }
+    }
+}
+
+impl Display for ProtocolFeature {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::HidePlaylistsInRoot => f.write_str("hide_playlists_in_root"),
         }
     }
 }

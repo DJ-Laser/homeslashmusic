@@ -1,3 +1,4 @@
+mod connection;
 mod mounts;
 mod playback;
 mod playback_options;
@@ -11,6 +12,7 @@ use std::{
     str::FromStr as _,
 };
 
+use enumflags2::BitFlag as _;
 use futures_concurrency::future::Race as _;
 use log::error;
 use smol::io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufWriter};
@@ -22,7 +24,7 @@ use crate::{
         ack::{CommandError, ErrorKind, ProtocolError},
         tokenizer::Tokenizer,
     },
-    session::{ClientSession, SessionError, SubsystemMask},
+    session::{ClientSession, SessionError},
     transport::{MpdListener, SessionBuilder},
 };
 
@@ -337,6 +339,14 @@ async fn handle_single_command<L: MpdListener, S: SessionBuilder>(
         mounts::unmount,
         mounts::listmounts,
         mounts::listneighbors,
+
+        connection::kill,
+        connection::password,
+        connection::ping,
+        connection::binarylimit,
+        connection::tagtypes,
+        connection::protocol,
+        connection::stringnormalization,
     };
 
     match res {
@@ -357,17 +367,17 @@ async fn handle_idle<L: MpdListener, S: SessionBuilder>(
 ) -> Result<ControlFlow<()>, CommandDispatchError> {
     const NOIDLE: &str = "noidle";
 
-    let mut filter = SubsystemMask::EMPTY;
+    let mut filter = IdleSubsystem::empty();
     let mut has_args = false;
 
     while let Some(name) = ctx.args.next_param()? {
         let subsystem = IdleSubsystem::from_str(name)?;
-        filter = filter.insert(subsystem);
+        filter.insert(subsystem);
         has_args = true;
     }
 
     if !has_args {
-        filter = SubsystemMask::ALL;
+        filter = IdleSubsystem::empty();
     }
 
     let mut line_buf = String::new();
@@ -395,7 +405,7 @@ async fn handle_idle<L: MpdListener, S: SessionBuilder>(
 
     let changed = ctx.session.read_and_update_subsystems(filter);
 
-    for subsystem in changed.iter() {
+    for subsystem in changed {
         writeln!(ctx.writer, "changed: {subsystem}")?;
     }
 

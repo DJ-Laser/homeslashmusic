@@ -10,7 +10,7 @@ use hsm_ipc::client::{ClientError, nonblocking::Client};
 use thiserror::Error;
 
 pub use client::ClientSession;
-pub use idle_events::{IdleEventListener, SubsystemMask, SubsystemVersions};
+pub use idle_events::{IdleEventListener, SubsystemVersions};
 
 use crate::transport::SessionBuilder;
 

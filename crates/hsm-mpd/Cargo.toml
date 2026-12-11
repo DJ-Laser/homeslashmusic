@@ -19,6 +19,7 @@ paste.workspace = true
 slotmap.workspace = true
 float-cmp.workspace = true
 thiserror.workspace = true
+enumflags2.workspace = true
 num-traits.workspace = true
 env_logger.workspace = true
 directories.workspace = true
