@@ -3,10 +3,7 @@ use std::{fmt::Display, num::ParseIntError, range::Range, str::FromStr, time::Du
 use hsm_ipc::{InsertPosition, QueuedTrackId, SeekPosition};
 use num_traits::Signed as _;
 
-use crate::protocol::{
-    ack::{CommandError, ErrorKind},
-    commands::CommandDispatchError,
-};
+use crate::protocol::ack::{CommandError, ErrorKind};
 
 fn parse_int_arg<N: num_traits::PrimInt + FromStr<Err = ParseIntError>>(
     s: &str,
@@ -198,12 +195,11 @@ pub fn parse_insert_position(
     }
 }
 
-pub fn parse_time_range(s: &str) -> Result<(Option<f32>, Option<f32>), CommandDispatchError> {
-    let error: CommandDispatchError = CommandError {
+pub fn parse_time_range(s: &str) -> Result<(Option<f32>, Option<f32>), CommandError> {
+    let error: CommandError = CommandError {
         kind: ErrorKind::Arg,
         message: "Bad range".into(),
-    }
-    .into();
+    };
 
     let Some((start, end)) = s.split_once(':') else {
         return Err(error);
@@ -240,6 +236,17 @@ pub fn parse_time_range(s: &str) -> Result<(Option<f32>, Option<f32>), CommandDi
     }
 
     Ok((start, end))
+}
+
+pub fn parse_filter_expression(s: &str) -> Result<String, CommandError> {
+    if s.is_empty() {
+        return Err(CommandError {
+            kind: ErrorKind::Arg,
+            message: "Incorrect number of filter arguments".into(),
+        });
+    }
+
+    Ok(String::new())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

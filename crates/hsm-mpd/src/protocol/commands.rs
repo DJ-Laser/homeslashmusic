@@ -1,5 +1,6 @@
 mod playback;
 mod playback_options;
+mod playlists;
 mod queue;
 mod status;
 
@@ -316,6 +317,21 @@ async fn handle_single_command<L: MpdListener, S: SessionBuilder>(
         queue::swapid,
         queue::addtagid,
         queue::cleartagid,
+
+        playlists::listplaylist,
+        playlists::listplaylistinfo,
+        playlists::searchplaylist,
+        playlists::listplaylists,
+        playlists::load,
+        playlists::playlistadd,
+        playlists::playlistclear,
+        playlists::playlistdelete,
+        playlists::playlistlength,
+        playlists::playlistmove,
+        playlists::rename,
+        playlists::rm,
+        playlists::save,
+
     };
 
     match res {

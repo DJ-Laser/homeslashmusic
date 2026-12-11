@@ -10,7 +10,8 @@ use crate::{
         SongRange,
         ack::{CommandError, ErrorKind},
         commands::{CommandContext, CommandDispatchError},
-        parse_insert_position, parse_time_range, parse_unsigned_int, parse_unsigned_int_max,
+        parse_filter_expression, parse_insert_position, parse_time_range, parse_unsigned_int,
+        parse_unsigned_int_max,
         resposnes::{write_queue_track, write_queue_track_file},
     },
     transport::SessionBuilder,
@@ -316,16 +317,56 @@ pub async fn playlistinfo(
     Ok(())
 }
 
-pub async fn playlistfind(
-    mut _ctx: CommandContext<'_, impl SessionBuilder>,
+async fn playlist_search_impl(
+    ctx: &mut CommandContext<'_, impl SessionBuilder>,
 ) -> Result<(), CommandDispatchError> {
-    todo!()
+    let params = ctx.args.params(1..=5)?;
+    let _ = parse_filter_expression(params[0])?;
+
+    let mut rest = &params[1..];
+    if let ["sort", sort_tag, remaining @ ..] = rest {
+        if sort_tag.is_empty() {
+            return Err(CommandError {
+                kind: ErrorKind::Arg,
+                message: "Unknown sort tag".into(),
+            }
+            .into());
+        }
+        rest = remaining;
+    }
+
+    match rest {
+        [] => {}
+        ["window", range] => {
+            let _ = SongRange::from_str(range)?;
+        }
+        _ => {
+            return Err(CommandError {
+                kind: ErrorKind::Arg,
+                message: "Unknown filter type".into(),
+            }
+            .into());
+        }
+    }
+
+    // Intentional no-op until filter evaluation is implemented
+    Ok(())
+}
+
+pub async fn playlistfind(
+    mut ctx: CommandContext<'_, impl SessionBuilder>,
+) -> Result<(), CommandDispatchError> {
+    playlist_search_impl(&mut ctx).await?;
+
+    Ok(())
 }
 
 pub async fn playlistsearch(
-    mut _ctx: CommandContext<'_, impl SessionBuilder>,
+    mut ctx: CommandContext<'_, impl SessionBuilder>,
 ) -> Result<(), CommandDispatchError> {
-    todo!()
+    playlist_search_impl(&mut ctx).await?;
+
+    Ok(())
 }
 
 async fn plchanges_impl<R, T>(
