@@ -355,7 +355,7 @@ impl RequestHandler for AppHandle {
 
     async fn handle_load_tracks(
         &self,
-        requests::LoadTracks(position, item): requests::LoadTracks,
+        requests::LoadTracks(item, position): requests::LoadTracks,
     ) -> Result<Vec<QueuedTrackId>, hsm_ipc::ProtocolError> {
         let tracks = self
             .database
@@ -369,7 +369,7 @@ impl RequestHandler for AppHandle {
 
     async fn handle_move_tracks(
         &self,
-        requests::MoveTracks(position, tracks): requests::MoveTracks,
+        requests::MoveTracks(tracks, position): requests::MoveTracks,
     ) -> Result<(), hsm_ipc::ProtocolError> {
         self.player.move_tracks(position, tracks).await?;
 

@@ -14,7 +14,7 @@ fn try_load_tracks(
         return Ok(());
     };
 
-    client.send(requests::LoadTracks(position, insert_item.into()))?;
+    client.send(requests::LoadTracks(insert_item.into(), position))?;
 
     Ok(())
 }

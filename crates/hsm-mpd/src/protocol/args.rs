@@ -298,8 +298,16 @@ impl SongRange {
         self.0.start
     }
 
+    pub const fn set_start(&mut self, start: usize) {
+        self.0.start = start;
+    }
+
     pub const fn end(&self) -> usize {
         self.0.end
+    }
+
+    pub const fn set_end(&mut self, end: usize) {
+        self.0.end = end;
     }
 
     pub const fn is_open_ended(&self) -> bool {
@@ -321,6 +329,10 @@ impl SongRange {
 
     pub const fn contains(&self, i: usize) -> bool {
         i >= self.start() && i < self.end()
+    }
+
+    pub fn into_inner(self) -> Range<usize> {
+        self.0
     }
 
     fn parse_range_val(s: &str) -> Result<usize, CommandError> {

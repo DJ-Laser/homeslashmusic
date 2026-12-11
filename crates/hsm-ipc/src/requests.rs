@@ -74,10 +74,10 @@ define_requests! {
 
     /// Load tracks from the database into the queue.
     /// The id of all queued tracks will be returned.
-    LoadTracks(InsertPosition, InsertItem) -> Vec<QueuedTrackId>;
+    LoadTracks(InsertItem, InsertPosition) -> Vec<QueuedTrackId>;
 
     /// Move tracks already in the queue to a new position.
-    MoveTracks(InsertPosition, Vec<QueuedTrackId>) -> ();
+    MoveTracks(Vec<QueuedTrackId>, InsertPosition) -> ();
 
     /// Remove tracks from the queue.
     RemoveTracks(Vec<QueuedTrackId>) -> ();

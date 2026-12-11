@@ -1,4 +1,4 @@
-use std::io::Write as _;
+use std::{io::Write as _, str::FromStr as _};
 
 use hsm_ipc::{
     InsertItem, InsertItemFilterKey, InsertPosition, QueuedTrackId, Request, SearchPage,
@@ -7,9 +7,10 @@ use hsm_ipc::{
 
 use crate::{
     protocol::{
+        SongRange,
         ack::{CommandError, ErrorKind},
         commands::{CommandContext, CommandDispatchError},
-        parse_insert_position,
+        parse_insert_position, parse_unsigned_int,
     },
     transport::SessionBuilder,
 };
@@ -69,7 +70,7 @@ where
 
     let track_ids = ctx
         .session
-        .send(requests::LoadTracks(position, insert_item))
+        .send(requests::LoadTracks(insert_item, position))
         .await?;
 
     Ok(track_ids)
@@ -119,6 +120,125 @@ pub async fn clear(
     let [] = ctx.args.fixed_params()?;
 
     ctx.session.send(requests::ClearQueue).await?;
+
+    Ok(())
+}
+
+pub async fn delete(
+    mut ctx: CommandContext<'_, impl SessionBuilder>,
+) -> Result<(), CommandDispatchError> {
+    let [songs] = ctx.args.fixed_params()?;
+    let mut songs = SongRange::from_str(songs)?;
+
+    if songs.is_empty() {
+        return Ok(());
+    }
+
+    let queue = ctx.session.send(requests::GetQueuedTrackIds).await?;
+
+    if songs.is_open_ended() {
+        if songs.start() > queue.len() {
+            return Err(CommandError {
+                kind: ErrorKind::Arg,
+                message: format!("Bad song index: {}", songs.start()),
+            }
+            .into());
+        }
+
+        songs.set_end(queue.len());
+    } else if songs.end() > queue.len() {
+        return Err(CommandError {
+            kind: ErrorKind::Arg,
+            message: format!("Bad song index: {}", songs.end()),
+        }
+        .into());
+    }
+
+    ctx.session
+        .send(requests::RemoveTracks(queue[songs.into_inner()].to_vec()))
+        .await?;
+
+    Ok(())
+}
+
+pub async fn deleteid(
+    mut ctx: CommandContext<'_, impl SessionBuilder>,
+) -> Result<(), CommandDispatchError> {
+    let [id] = ctx.args.fixed_params()?;
+    let id = QueuedTrackId(parse_unsigned_int(id)?.into());
+
+    ctx.session.send(requests::RemoveTracks(vec![id])).await?;
+
+    Ok(())
+}
+
+async fn move_impl(
+    ctx: &mut CommandContext<'_, impl SessionBuilder>,
+    get_tracks: impl FnOnce(&[QueuedTrackId]) -> Result<Vec<QueuedTrackId>, CommandDispatchError>,
+    position: &str,
+) -> Result<(), CommandDispatchError> {
+    let mut batch = BatchRequestBuilder::new();
+    let queue = batch.push(requests::GetQueuedTrackIds);
+    let current_track = batch.push(requests::GetCurrentQueuedTrackId);
+
+    let mut res = ctx.session.send(batch.parallel()).await?;
+    let queue = res.take(queue)?;
+    let current_track = res.take(current_track)?;
+
+    let position = parse_insert_position(position, &queue, current_track)?;
+
+    ctx.session
+        .send(requests::MoveTracks(get_tracks(&queue)?, position))
+        .await?;
+
+    Ok(())
+}
+
+pub async fn r#move(
+    mut ctx: CommandContext<'_, impl SessionBuilder>,
+) -> Result<(), CommandDispatchError> {
+    let [songs, position] = ctx.args.fixed_params()?;
+    let songs = SongRange::from_str(songs)?;
+
+    if songs.is_empty() {
+        return Ok(());
+    }
+
+    move_impl(
+        &mut ctx,
+        |queue| {
+            if songs.is_open_ended() {
+                return Err(CommandError {
+                    kind: ErrorKind::Arg,
+                    message: "Open-ended range not supported".into(),
+                }
+                .into());
+            }
+
+            if songs.end() > queue.len() {
+                return Err(CommandError {
+                    kind: ErrorKind::Arg,
+                    message: format!("Bad song index: {}", songs.end()),
+                }
+                .into());
+            }
+
+            Ok(queue[songs.into_inner()].to_vec())
+        },
+        position,
+    )
+    .await?;
+
+    Ok(())
+}
+
+pub async fn moveid(
+    mut ctx: CommandContext<'_, impl SessionBuilder>,
+) -> Result<(), CommandDispatchError> {
+    let [id, position] = ctx.args.fixed_params()?;
+    let id = QueuedTrackId(parse_unsigned_int(id)?.into());
+
+    move_impl(&mut ctx, |_| Ok(vec![id]), position).await?;
 
     Ok(())
 }
