@@ -1,6 +1,8 @@
 mod channels;
 mod connection;
 mod mounts;
+mod outputs;
+mod partitions;
 mod playback;
 mod playback_options;
 mod playlists;
@@ -474,6 +476,18 @@ register_commands! {
     connection::tagtypes,
     connection::protocol,
     connection::stringnormalization,
+
+    partitions::partition,
+    partitions::listpartitions,
+    partitions::newpartition,
+    partitions::delpartition,
+    partitions::moveoutput,
+
+    outputs::disableoutput,
+    outputs::enableoutput,
+    outputs::toggleoutput,
+    outputs::outputs,
+    outputs::outputset,
 
     reflection::config,
     reflection::commands,

@@ -8,6 +8,7 @@ use hsm_ipc::{
     requests,
 };
 
+use crate::protocol::commands::partitions::DEFAULT_PARTITION;
 use crate::{
     protocol::{
         OneshotMode,
@@ -98,7 +99,7 @@ pub async fn status(
         PlaybackState::Stopped => "stop",
     };
 
-    writeln!(ctx.writer, "partition: default")?;
+    writeln!(ctx.writer, "partition: {DEFAULT_PARTITION}")?;
     writeln!(ctx.writer, "volume: {volume_percent}")?;
     writeln!(ctx.writer, "repeat: {}", u8::from(repeat))?;
     writeln!(ctx.writer, "random: {}", u8::from(shuffle))?;
