@@ -4,10 +4,11 @@ use hsm_ipc::{LoopMode, SingleMode, requests};
 
 use crate::{
     protocol::{
-        OneshotMode, ReplayGainMode,
+        args::{
+            OneshotMode, ReplayGainMode, parse_bool, parse_float, parse_signed_int_bounded,
+            parse_unsigned_int, parse_unsigned_int_max,
+        },
         commands::{CommandContext, CommandDispatchError},
-        parse_bool, parse_float, parse_signed_int_bounded, parse_unsigned_int,
-        parse_unsigned_int_max,
     },
     transport::SessionBuilder,
 };

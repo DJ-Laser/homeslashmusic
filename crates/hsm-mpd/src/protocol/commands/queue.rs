@@ -7,11 +7,13 @@ use hsm_ipc::{
 
 use crate::{
     protocol::{
-        SongRange,
         ack::{CommandError, ErrorKind},
+        args::{
+            SongRange, parse_filter_args, parse_filter_sort, parse_filter_window,
+            parse_insert_position, parse_time_range, parse_unsigned_int, parse_unsigned_int_max,
+        },
         commands::{CommandContext, CommandDispatchError},
-        parse_filter_expression, parse_insert_position, parse_time_range, parse_unsigned_int,
-        parse_unsigned_int_max,
+        filters::FilterOp,
         resposnes::{write_queue_track, write_queue_track_file},
     },
     transport::SessionBuilder,
@@ -320,35 +322,13 @@ pub async fn playlistinfo(
 
 async fn playlist_search_impl(
     ctx: &mut CommandContext<'_, impl SessionBuilder>,
+    default_filter_op: FilterOp,
 ) -> Result<(), CommandDispatchError> {
-    let params = ctx.args.params(1..=5)?;
-    let _ = parse_filter_expression(params[0])?;
+    let mut params = ctx.args.params(1..)?;
 
-    let mut rest = &params[1..];
-    if let ["sort", sort_tag, remaining @ ..] = rest {
-        if sort_tag.is_empty() {
-            return Err(CommandError {
-                kind: ErrorKind::Arg,
-                message: "Unknown sort tag".into(),
-            }
-            .into());
-        }
-        rest = remaining;
-    }
-
-    match rest {
-        [] => {}
-        ["window", range] => {
-            let _ = SongRange::from_str(range)?;
-        }
-        _ => {
-            return Err(CommandError {
-                kind: ErrorKind::Arg,
-                message: "Unknown filter type".into(),
-            }
-            .into());
-        }
-    }
+    let _window = parse_filter_window(&mut params)?;
+    let _sort = parse_filter_sort(&mut params)?;
+    let _filter = parse_filter_args(&params, default_filter_op)?;
 
     // Intentional no-op until filter evaluation is implemented
     Ok(())
@@ -357,7 +337,7 @@ async fn playlist_search_impl(
 pub async fn playlistfind(
     mut ctx: CommandContext<'_, impl SessionBuilder>,
 ) -> Result<(), CommandDispatchError> {
-    playlist_search_impl(&mut ctx).await?;
+    playlist_search_impl(&mut ctx, FilterOp::Eq).await?;
 
     Ok(())
 }
@@ -365,7 +345,7 @@ pub async fn playlistfind(
 pub async fn playlistsearch(
     mut ctx: CommandContext<'_, impl SessionBuilder>,
 ) -> Result<(), CommandDispatchError> {
-    playlist_search_impl(&mut ctx).await?;
+    playlist_search_impl(&mut ctx, FilterOp::Contains).await?;
 
     Ok(())
 }

@@ -23,11 +23,10 @@ use thiserror::Error;
 
 use crate::{
     protocol::{
-        IdleSubsystem,
         ack::{CommandError, ErrorKind, ProtocolError},
         tokenizer::Tokenizer,
     },
-    session::{ClientSession, SessionError},
+    session::{ClientSession, IdleSubsystem, SessionError},
     transport::{MpdListener, SessionBuilder},
 };
 

@@ -2,7 +2,7 @@ use std::{collections::HashMap, sync::Mutex};
 
 use smol::channel;
 
-use crate::{protocol::IdleSubsystem, session::SubsystemVersions};
+use crate::session::{IdleSubsystem, SubsystemVersions};
 
 #[derive(Debug)]
 

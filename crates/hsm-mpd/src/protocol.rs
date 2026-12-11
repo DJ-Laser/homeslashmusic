@@ -1,10 +1,9 @@
 mod ack;
 mod args;
 mod commands;
+mod filters;
 mod resposnes;
 mod tokenizer;
-
-pub use args::*;
 
 use std::{fmt::Write as _, io};
 
@@ -15,6 +14,8 @@ use crate::{
     session::ClientSession,
     transport::{MpdListener, SessionBuilder},
 };
+
+pub use args::ProtocolFeature;
 
 const MPD_GREETING: &str = "OK MPD 0.25.0\n";
 

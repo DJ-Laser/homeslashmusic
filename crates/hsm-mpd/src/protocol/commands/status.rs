@@ -8,11 +8,10 @@ use hsm_ipc::{
     requests,
 };
 
-use crate::protocol::commands::partitions::DEFAULT_PARTITION;
 use crate::{
     protocol::{
-        OneshotMode,
-        commands::{CommandContext, CommandDispatchError},
+        args::OneshotMode,
+        commands::{CommandContext, CommandDispatchError, partitions::DEFAULT_PARTITION},
         resposnes::write_queue_track,
     },
     transport::SessionBuilder,

@@ -7,7 +7,13 @@ use enumflags2::bitflags;
 use hsm_ipc::{InsertPosition, QueuedTrackId, SeekPosition};
 use num_traits::Signed as _;
 
-use crate::protocol::ack::{CommandError, ErrorKind};
+use crate::{
+    protocol::{
+        ack::{CommandError, ErrorKind},
+        filters::{FilterExpr, FilterOp},
+    },
+    session::IdleSubsystem,
+};
 
 fn parse_int_arg<N: num_traits::PrimInt + FromStr<Err = ParseIntError>>(
     s: &str,
@@ -212,6 +218,84 @@ pub fn parse_insert_position(
     }
 }
 
+pub fn parse_filter_args(
+    mut params: &[&str],
+    default_filter_op: FilterOp,
+) -> Result<FilterExpr, CommandError> {
+    if params.is_empty() {
+        return Err(CommandError {
+            kind: ErrorKind::Arg,
+            message: "Incorrect number of filter arguments".into(),
+        });
+    }
+
+    let mut filters = Vec::new();
+
+    while !params.is_empty() {
+        if let Some('(') = params[0].chars().next() {
+            filters.push(FilterExpr::from_expression(params[0])?);
+
+            params = &params[1..];
+            continue;
+        }
+
+        if params.len() < 2 {
+            return Err(CommandError {
+                kind: ErrorKind::Arg,
+                message: "Incorrect number of filter arguments".into(),
+            });
+        }
+
+        filters.push(FilterExpr::from_tag_value(
+            params[0],
+            params[1],
+            default_filter_op,
+        )?);
+        params = &params[2..];
+    }
+
+    Ok(FilterExpr::And(filters).normalize())
+}
+
+pub fn parse_filter_sort(params: &mut Vec<&str>) -> Result<Option<String>, CommandError> {
+    if params.len() < 2 {
+        return Ok(None);
+    }
+
+    let window_idx = params.len() - 2;
+    let res = match params[window_idx..] {
+        ["sort", sort_tag] => {
+            if sort_tag.is_empty() {
+                Err(CommandError {
+                    kind: ErrorKind::Arg,
+                    message: "Unknown sort tag".into(),
+                })
+            } else {
+                Ok(sort_tag.into())
+            }
+        }
+        _ => return Ok(None),
+    };
+
+    params.drain(window_idx..);
+    res.map(Some)
+}
+
+pub fn parse_filter_window(params: &mut Vec<&str>) -> Result<Option<SongRange>, CommandError> {
+    if params.len() < 2 {
+        return Ok(None);
+    }
+
+    let window_idx = params.len() - 2;
+    let res = match params[window_idx..] {
+        ["window", range] => SongRange::from_str(range),
+        _ => return Ok(None),
+    };
+
+    params.drain(window_idx..);
+    res.map(Some)
+}
+
 pub fn parse_time_range(s: &str) -> Result<(Option<f32>, Option<f32>), CommandError> {
     let error: CommandError = CommandError {
         kind: ErrorKind::Arg,
@@ -253,17 +337,6 @@ pub fn parse_time_range(s: &str) -> Result<(Option<f32>, Option<f32>), CommandEr
     }
 
     Ok((start, end))
-}
-
-pub fn parse_filter_expression(s: &str) -> Result<String, CommandError> {
-    if s.is_empty() {
-        return Err(CommandError {
-            kind: ErrorKind::Arg,
-            message: "Incorrect number of filter arguments".into(),
-        });
-    }
-
-    Ok(String::new())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -424,30 +497,6 @@ impl FromStr for SongRange {
             Ok(Self::single(pos))
         }
     }
-}
-
-#[bitflags]
-#[repr(u16)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum IdleSubsystem {
-    Database,
-    Update,
-    StoredPlaylist,
-    Playlist,
-    Player,
-    Mixer,
-    AudioOutput,
-    Options,
-    Partition,
-    Sticker,
-    Subscription,
-    Message,
-    Neighbor,
-    Mount,
-}
-
-impl IdleSubsystem {
-    pub const NUM_SUBSYSTEMS: usize = 14;
 }
 
 impl FromStr for IdleSubsystem {

@@ -3,15 +3,36 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use enumflags2::{BitFlag as _, BitFlags};
+use enumflags2::{BitFlag as _, BitFlags, bitflags};
 use hsm_ipc::client::nonblocking::EventStream;
 use log::warn;
 use smol::io::{AsyncBufRead, AsyncWrite};
 
-use crate::{
-    protocol::IdleSubsystem,
-    session::{SessionError, SharedSessionState},
-};
+use crate::session::{SessionError, SharedSessionState};
+
+#[bitflags]
+#[repr(u16)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum IdleSubsystem {
+    Database,
+    Update,
+    StoredPlaylist,
+    Playlist,
+    Player,
+    Mixer,
+    AudioOutput,
+    Options,
+    Partition,
+    Sticker,
+    Subscription,
+    Message,
+    Neighbor,
+    Mount,
+}
+
+impl IdleSubsystem {
+    pub const NUM_SUBSYSTEMS: usize = 14;
+}
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SubsystemVersions {

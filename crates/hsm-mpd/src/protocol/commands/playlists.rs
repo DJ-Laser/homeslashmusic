@@ -3,8 +3,9 @@ use std::str::FromStr as _;
 use crate::{
     protocol::{
         ack::{CommandError, ErrorKind},
-        args::{SongRange, parse_filter_expression, parse_unsigned_int},
+        args::{SongRange, parse_filter_args, parse_filter_window, parse_unsigned_int},
         commands::{CommandContext, CommandDispatchError},
+        filters::FilterOp,
     },
     transport::SessionBuilder,
 };
@@ -50,22 +51,10 @@ pub async fn listplaylistinfo(
 pub async fn searchplaylist(
     mut ctx: CommandContext<'_, impl SessionBuilder>,
 ) -> Result<(), CommandDispatchError> {
-    let params = ctx.args.params(2..=4)?;
-    let _ = parse_filter_expression(params[1])?;
-
-    match &params[2..] {
-        [] => {}
-        ["window", range] => {
-            let _ = SongRange::from_str(range)?;
-        }
-        _ => {
-            return Err(CommandError {
-                kind: ErrorKind::Arg,
-                message: "Unknown filter type".into(),
-            }
-            .into());
-        }
-    }
+    let mut params = ctx.args.params(2..)?;
+    let _name = params.remove(0);
+    let _window = parse_filter_window(&mut params)?;
+    let _filter = parse_filter_args(&params, FilterOp::Contains)?;
 
     Err(no_such_playlist())
 }

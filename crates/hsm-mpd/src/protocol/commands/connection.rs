@@ -4,9 +4,8 @@ use enumflags2::{BitFlag as _, BitFlags};
 
 use crate::{
     protocol::{
-        ProtocolFeature,
         ack::{CommandError, ErrorKind},
-        args::parse_unsigned_int,
+        args::{ProtocolFeature, parse_unsigned_int},
         commands::{CommandContext, CommandDispatchError},
     },
     transport::SessionBuilder,

@@ -13,7 +13,7 @@ use thiserror::Error;
 use crate::{session::channels::ChannelManager, transport::SessionBuilder};
 
 pub use client::{ChannelError, ClientSession};
-pub use idle_events::{IdleEventListener, SubsystemVersions};
+pub use idle_events::{IdleEventListener, IdleSubsystem, SubsystemVersions};
 
 pub enum NonFatalSessionError {
     NotPermitted,

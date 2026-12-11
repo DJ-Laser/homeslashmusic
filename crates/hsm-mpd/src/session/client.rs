@@ -12,9 +12,11 @@ use smol::{
 };
 
 use crate::{
-    protocol::{IdleSubsystem, ProtocolFeature},
+    protocol::ProtocolFeature,
     session::{
-        SessionError, SharedSessionState, channels::ChannelMessage, idle_events::SubsystemVersions,
+        SessionError, SharedSessionState,
+        channels::ChannelMessage,
+        idle_events::{IdleSubsystem, SubsystemVersions},
     },
 };
 
