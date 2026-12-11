@@ -1,3 +1,4 @@
+mod mounts;
 mod playback;
 mod playback_options;
 mod playlists;
@@ -332,6 +333,10 @@ async fn handle_single_command<L: MpdListener, S: SessionBuilder>(
         playlists::rm,
         playlists::save,
 
+        mounts::mount,
+        mounts::unmount,
+        mounts::listmounts,
+        mounts::listneighbors,
     };
 
     match res {
