@@ -192,11 +192,12 @@ impl<'a> FilterParser<'a> {
     }
 
     fn parse_expression(&mut self, depth: usize) -> Result<FilterExpr, CommandError> {
-        debug_assert_eq!(
-            self.peek(),
-            Some('('),
-            "Parser input to this function should be in good state to parse expressions"
-        );
+        let Some('(') = self.peek() else {
+            return Err(CommandError {
+                kind: ErrorKind::Arg,
+                message: "'(' expected".into(),
+            });
+        };
 
         if depth >= MAX_FILTER_DEPTH {
             return Err(CommandError {

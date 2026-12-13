@@ -74,3 +74,184 @@ impl FilterExpr {
         }
     }
 }
+
+#[cfg(test)]
+mod test {
+    use crate::protocol::args::parse_filter_args;
+
+    use super::*;
+
+    fn parse_expr(raw: &str) -> Result<FilterExpr, CommandError> {
+        let mut owned = raw.to_owned();
+        FilterExpr::from_expression(&mut owned)
+    }
+
+    fn parse_args(raw_args: &[&str], default_op: FilterOp) -> Result<FilterExpr, CommandError> {
+        let mut owned: Vec<String> = raw_args.iter().map(|&s| s.to_owned()).collect();
+        let mut refs: Vec<&mut str> = owned.iter_mut().map(String::as_mut).collect();
+        parse_filter_args(&mut refs, default_op)
+    }
+
+    #[test]
+    fn basic_tag_predicates_and_quotes() {
+        assert_eq!(
+            parse_expr(r#"(Artist == "Daft Punk")"#).unwrap(),
+            FilterExpr::TagPredicate {
+                tag: "artist".into(),
+                op: FilterOp::Eq,
+                value: "Daft Punk".into(),
+            }
+        );
+
+        // Single quotes + escaped quotes/backslashes
+        assert_eq!(
+            parse_expr(r"(Title contains 'Can\'t Stop\\Won\'t Stop')").unwrap(),
+            FilterExpr::TagPredicate {
+                tag: "title".into(),
+                op: FilterOp::Contains,
+                value: r"Can't Stop\Won't Stop".into(),
+            }
+        );
+
+        // Empty string (tag absence / existence check)
+        assert_eq!(
+            parse_expr(r#"(AlbumArtist != "")"#).unwrap(),
+            FilterExpr::Not(Box::new(FilterExpr::TagPredicate {
+                tag: "albumartist".into(),
+                op: FilterOp::Eq,
+                value: String::new(),
+            }))
+        );
+    }
+
+    #[test]
+    fn all_operators_and_negations() {
+        let cases = [
+            (r#"(Artist == "A")"#, FilterOp::Eq, false),
+            (r#"(Artist != "A")"#, FilterOp::Eq, true),
+            (r#"(Artist eq_cs "A")"#, FilterOp::Eq, false),
+            (r#"(Artist !eq_ci "A")"#, FilterOp::Eq, true),
+            (r#"(Artist contains "A")"#, FilterOp::Contains, false),
+            (r#"(Artist !contains "A")"#, FilterOp::Contains, true),
+            (r#"(Artist contains_cs "A")"#, FilterOp::Contains, false),
+            (r#"(Artist !contains_ci "A")"#, FilterOp::Contains, true),
+            (r#"(Artist starts_with "A")"#, FilterOp::StartsWith, false),
+            (r#"(Artist !starts_with "A")"#, FilterOp::StartsWith, true),
+            (
+                r#"(Artist starts_with_cs "A")"#,
+                FilterOp::StartsWith,
+                false,
+            ),
+            (
+                r#"(Artist !starts_with_ci "A")"#,
+                FilterOp::StartsWith,
+                true,
+            ),
+            (r#"(Artist =~ "^A.*")"#, FilterOp::Regex, false),
+            (r#"(Artist !~ "^A.*")"#, FilterOp::Regex, true),
+        ];
+
+        for (input, expected_op, inverted) in cases {
+            let base = FilterExpr::TagPredicate {
+                tag: "artist".into(),
+                op: expected_op,
+                value: if expected_op == FilterOp::Regex {
+                    "^A.*".into()
+                } else {
+                    "A".into()
+                },
+            };
+            let expected = if inverted {
+                FilterExpr::Not(Box::new(base))
+            } else {
+                base
+            };
+
+            assert_eq!(parse_expr(input).unwrap(), expected, "failed on {input}");
+        }
+    }
+
+    #[test]
+    fn special_attributes() {
+        assert_eq!(
+            parse_expr(r#"(file == "music/track.flac")"#).unwrap(),
+            FilterExpr::FileEq("music/track.flac".into())
+        );
+        assert_eq!(
+            parse_expr(r#"(base "music/rock")"#).unwrap(),
+            FilterExpr::Base("music/rock".into())
+        );
+        assert_eq!(
+            parse_expr(r#"(modified-since "2025-01-01T00:00:00Z")"#).unwrap(),
+            FilterExpr::ModifiedSince("2025-01-01T00:00:00Z".into())
+        );
+        assert_eq!(
+            parse_expr(r#"(added-since "1700000000")"#).unwrap(),
+            FilterExpr::AddedSince("1700000000".into())
+        );
+        assert_eq!(
+            parse_expr(r#"(AudioFormat == "44100:16:2")"#).unwrap(),
+            FilterExpr::AudioFormat("44100:16:2".into())
+        );
+        assert_eq!(
+            parse_expr(r#"(AudioFormat =~ "*:24:*")"#).unwrap(),
+            FilterExpr::AudioFormatMask("*:24:*".into())
+        );
+        assert_eq!(
+            parse_expr("(prio >= 50)").unwrap(),
+            FilterExpr::PriorityGrEq(50)
+        );
+    }
+
+    #[test]
+    fn compound_and_normalization_equivalence() {
+        let a = parse_expr(
+            r#"((Artist == "Daft Punk") AND (Album == "Discovery") AND (!(Genre == "Metal")))"#,
+        )
+        .unwrap()
+        .normalize();
+
+        // Reordered clauses, nested ANDs, double negation, and different tag casing
+        let b = parse_expr(r#"((!(Genre == "Metal")) AND (((album == "Discovery") AND (!(!(ARTIST == "Daft Punk"))))))"#)
+            .unwrap()
+            .normalize();
+
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn legacy_tag_value_pairs_and_mixed_args() {
+        let legacy =
+            parse_args(&["Artist", "Daft Punk", "Album", "Discovery"], FilterOp::Eq).unwrap();
+        let modern = parse_expr(r#"((Album == "Discovery") AND (Artist == "Daft Punk"))"#)
+            .unwrap()
+            .normalize();
+
+        assert_eq!(legacy, modern);
+    }
+
+    #[test]
+    fn invalid_filters_return_arg_error() {
+        let invalid = [
+            "",
+            "Artist == \"Foo\"",                       // missing outer parens
+            "!(Artist == \"Foo\")",                    // unparenthesized top-level negation
+            "(Artist == Foo)",                         // unquoted value
+            "(Artist == \"unterminated)",              // missing closing quote
+            "(Artist == \"Foo\") trailing",            // trailing garbage
+            "(Artist unknown_op \"Foo\")",             // bad operator
+            "((Artist == \"A\") OR (Title == \"B\"))", // unsupported OR
+            "(file contains \"foo\")",                 // invalid op for file
+            "(AudioFormat contains \"44100\")",        // invalid op for AudioFormat
+            "(prio >= 999)",                           // priority > 255
+            "(prio == 10)",                            // prio requires >=
+        ];
+
+        for bad in invalid {
+            assert!(parse_expr(bad).is_err(), "expected error for: {bad}");
+        }
+
+        // Odd number of legacy tag-value pairs
+        assert!(parse_args(&["Artist", "Daft Punk", "Album"], FilterOp::Eq).is_err());
+    }
+}
