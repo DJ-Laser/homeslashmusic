@@ -236,9 +236,7 @@ pub async fn r#move(
         },
         position,
     )
-    .await?;
-
-    Ok(())
+    .await
 }
 
 pub async fn moveid(
@@ -247,9 +245,7 @@ pub async fn moveid(
     let [id, position] = ctx.args.fixed_params()?;
     let id = QueuedTrackId(parse_unsigned_int(id)?.into());
 
-    move_impl(&mut ctx, |_| Ok(vec![id]), position).await?;
-
-    Ok(())
+    move_impl(&mut ctx, |_| Ok(vec![id]), position).await
 }
 
 pub async fn playlist(
@@ -337,17 +333,13 @@ async fn playlist_search_impl(
 pub async fn playlistfind(
     mut ctx: CommandContext<'_, impl SessionBuilder>,
 ) -> Result<(), CommandDispatchError> {
-    playlist_search_impl(&mut ctx, FilterOp::Eq).await?;
-
-    Ok(())
+    playlist_search_impl(&mut ctx, FilterOp::Eq).await
 }
 
 pub async fn playlistsearch(
     mut ctx: CommandContext<'_, impl SessionBuilder>,
 ) -> Result<(), CommandDispatchError> {
-    playlist_search_impl(&mut ctx, FilterOp::Contains).await?;
-
-    Ok(())
+    playlist_search_impl(&mut ctx, FilterOp::Contains).await
 }
 
 async fn plchanges_impl<R, T>(
@@ -388,9 +380,7 @@ pub async fn plchanges(
 
         Ok(())
     })
-    .await?;
-
-    Ok(())
+    .await
 }
 
 pub async fn plchangesposid(
@@ -402,9 +392,7 @@ pub async fn plchangesposid(
 
         Ok(())
     })
-    .await?;
-
-    Ok(())
+    .await
 }
 
 pub async fn prio(
@@ -614,10 +602,7 @@ pub async fn addtagid(
 ) -> Result<(), CommandDispatchError> {
     let [id, _tag, _value] = ctx.args.fixed_params()?;
 
-    tag_id_impl(&mut ctx, id).await?;
-
-    // Intentional no-op
-    Ok(())
+    tag_id_impl(&mut ctx, id).await
 }
 
 pub async fn cleartagid(
@@ -625,8 +610,5 @@ pub async fn cleartagid(
 ) -> Result<(), CommandDispatchError> {
     let params = ctx.args.params(1..=2)?;
 
-    tag_id_impl(&mut ctx, params[0]).await?;
-
-    // Intentional no-op
-    Ok(())
+    tag_id_impl(&mut ctx, params[0]).await
 }

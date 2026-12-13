@@ -50,3 +50,31 @@ impl CommandError {
         }
     }
 }
+
+pub fn no_such_song() -> CommandError {
+    CommandError {
+        kind: ErrorKind::NoExist,
+        message: "No such song".into(),
+    }
+}
+
+pub fn no_such_directory() -> CommandError {
+    CommandError {
+        kind: ErrorKind::NoExist,
+        message: "No such directory".into(),
+    }
+}
+
+pub fn no_such_playlist() -> CommandError {
+    CommandError {
+        kind: ErrorKind::NoExist,
+        message: "No such playlist".into(),
+    }
+}
+
+pub fn stored_playlists_disabled() -> CommandError {
+    CommandError {
+        kind: ErrorKind::Unknown,
+        message: "Stored playlists are disabled".into(),
+    }
+}

@@ -281,6 +281,40 @@ pub fn parse_filter_sort(params: &mut Vec<&mut str>) -> Result<Option<TagType>, 
     res.map(Some)
 }
 
+pub fn parse_filter_group(params: &mut Vec<&mut str>) -> Result<Option<TagType>, CommandError> {
+    if params.len() < 2 {
+        return Ok(None);
+    }
+
+    let window_idx = params.len() - 2;
+    let res = match (&*params[window_idx], &*params[window_idx + 1]) {
+        ("group", group_tag) => TagType::from_str(group_tag),
+        _ => return Ok(None),
+    };
+
+    params.drain(window_idx..);
+    res.map(Some)
+}
+
+pub fn parse_filter_position(
+    params: &mut Vec<&mut str>,
+    queue: &[QueuedTrackId],
+    current_id: Option<QueuedTrackId>,
+) -> Result<Option<InsertPosition>, CommandError> {
+    if params.len() < 2 {
+        return Ok(None);
+    }
+
+    let window_idx = params.len() - 2;
+    let res = match (&*params[window_idx], &*params[window_idx + 1]) {
+        ("window", position) => parse_insert_position(position, queue, current_id, None),
+        _ => return Ok(None),
+    };
+
+    params.drain(window_idx..);
+    res.map(Some)
+}
+
 pub fn parse_filter_window(params: &mut Vec<&mut str>) -> Result<Option<SongRange>, CommandError> {
     if params.len() < 2 {
         return Ok(None);
@@ -618,9 +652,9 @@ impl FromStr for TagType {
             "musicbrainz_releasegroupid" => Ok(Self::MusicBrainzReleaseGroupId),
             "musicbrainz_releasetrackid" => Ok(Self::MusicBrainzReleaseTrackId),
             "musicbrainz_workid" => Ok(Self::MusicBrainzWorkId),
-            _ => Err(CommandError {
+            unknown => Err(CommandError {
                 kind: ErrorKind::Arg,
-                message: "Unknown tag type".into(),
+                message: format!("Unknown tag type: {unknown}"),
             }),
         }
     }

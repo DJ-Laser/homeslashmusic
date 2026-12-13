@@ -1,5 +1,6 @@
 mod channels;
 mod connection;
+mod database;
 mod mounts;
 mod outputs;
 mod partitions;
@@ -462,6 +463,24 @@ register_commands! {
     playlists::rename,
     playlists::rm,
     playlists::save,
+
+    database::albumart,
+    database::count,
+    database::find,
+    database::findadd,
+    database::list,
+    database::listall,
+    database::listallinfo,
+    database::listfiles,
+    database::lsinfo,
+    database::readcomments,
+    database::readpicture,
+    database::rescan,
+    database::search,
+    database::searchadd,
+    database::searchaddpl,
+    database::searchcount,
+    database::update,
 
     mounts::mount,
     mounts::unmount,
