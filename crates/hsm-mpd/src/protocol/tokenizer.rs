@@ -100,10 +100,7 @@ impl<'a> Tokenizer<'a> {
     pub fn command_name(&mut self) -> Result<&'a mut str, CommandError> {
         let command_name = self.next_word()?;
         let Some(command_name) = command_name else {
-            return Err(CommandError {
-                kind: ErrorKind::Unknown,
-                message: "No command given".into(),
-            });
+            return Err(CommandError::new(ErrorKind::Unknown, "No command given"));
         };
 
         Ok(command_name)
@@ -126,20 +123,14 @@ impl<'a> Tokenizer<'a> {
 
         while let Some(param) = self.next_param()? {
             if params.len() == num_args.max_count() {
-                return Err(CommandError {
-                    kind: ErrorKind::Arg,
-                    message: "too many arguments".to_owned(),
-                });
+                return Err(CommandError::arg("too many arguments"));
             }
 
             params.push(param);
         }
 
         if params.len() < num_args.min_count() {
-            return Err(CommandError {
-                kind: ErrorKind::Arg,
-                message: "too few arguments".to_owned(),
-            });
+            return Err(CommandError::arg("too few arguments"));
         }
 
         Ok(params)
@@ -150,20 +141,14 @@ impl<'a> Tokenizer<'a> {
 
         for param_slot in &mut params {
             let Some(param) = self.next_param()? else {
-                return Err(CommandError {
-                    kind: ErrorKind::Arg,
-                    message: "too few arguments".to_owned(),
-                });
+                return Err(CommandError::arg("too few arguments"));
             };
 
             *param_slot = param;
         }
 
         if self.next_param()?.is_some() {
-            return Err(CommandError {
-                kind: ErrorKind::Arg,
-                message: "too many arguments".to_owned(),
-            });
+            return Err(CommandError::arg("too many arguments"));
         }
 
         Ok(params)
@@ -186,10 +171,7 @@ impl<'a> Tokenizer<'a> {
         };
 
         if !c.is_ascii_alphabetic() {
-            return Err(CommandError {
-                kind: ErrorKind::Unknown,
-                message: "Letter expected".into(),
-            });
+            return Err(CommandError::new(ErrorKind::Unknown, "Letter expected"));
         }
 
         let mut chars = self.input.char_indices().skip(1);
@@ -203,10 +185,10 @@ impl<'a> Tokenizer<'a> {
             }
 
             if !(c.is_ascii_alphanumeric() || c == '_') {
-                return Err(CommandError {
-                    kind: ErrorKind::Unknown,
-                    message: "Invalid word character".into(),
-                });
+                return Err(CommandError::new(
+                    ErrorKind::Unknown,
+                    "Invalid word character",
+                ));
             }
         };
 
@@ -224,29 +206,20 @@ impl<'a> Tokenizer<'a> {
         };
 
         if c != '"' {
-            return Err(CommandError {
-                kind: ErrorKind::Arg,
-                message: "'\"' expected".into(),
-            });
+            return Err(CommandError::arg("'\"' expected"));
         }
 
         let (string, rest) = escape_quoted(mem::take(&mut self.input), false);
         self.input = rest;
 
         let Some(string) = string else {
-            return Err(CommandError {
-                kind: ErrorKind::Arg,
-                message: "Missing closing '\"'".into(),
-            });
+            return Err(CommandError::arg("Missing closing '\"'"));
         };
 
         if let Some(c) = self.peek()
             && !c.is_ascii_whitespace()
         {
-            return Err(CommandError {
-                kind: ErrorKind::Arg,
-                message: "Space expected after closing '\"'".into(),
-            });
+            return Err(CommandError::arg("Space expected after closing '\"'"));
         }
 
         self.trim_start();
@@ -264,10 +237,7 @@ impl<'a> Tokenizer<'a> {
         };
 
         if c.is_ascii_whitespace() || !is_valid_unquoted_char(c) {
-            return Err(CommandError {
-                kind: ErrorKind::Arg,
-                message: "Invalid unquoted character".into(),
-            });
+            return Err(CommandError::arg("Invalid unquoted character"));
         }
 
         let mut chars = self.input.char_indices().skip(1);
@@ -281,10 +251,7 @@ impl<'a> Tokenizer<'a> {
             }
 
             if !is_valid_unquoted_char(c) {
-                return Err(CommandError {
-                    kind: ErrorKind::Arg,
-                    message: "Invalid unquoted character".into(),
-                });
+                return Err(CommandError::arg("Invalid unquoted character"));
             }
         };
 

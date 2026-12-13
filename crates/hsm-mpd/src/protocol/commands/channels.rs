@@ -12,26 +12,18 @@ use crate::{
 impl From<ChannelError> for CommandDispatchError {
     fn from(value: ChannelError) -> Self {
         match value {
-            ChannelError::SubscriptionLimitExceeded => CommandError {
-                kind: ErrorKind::Exist,
-                message: "subscription list is full".into(),
+            ChannelError::SubscriptionLimitExceeded => {
+                CommandError::new(ErrorKind::Exist, "subscription list is full").into()
             }
-            .into(),
-            ChannelError::AlreadySubscribed => CommandError {
-                kind: ErrorKind::Exist,
-                message: "already subscribed to this channel".into(),
+            ChannelError::AlreadySubscribed => {
+                CommandError::new(ErrorKind::Exist, "already subscribed to this channel").into()
             }
-            .into(),
-            ChannelError::NotSubscribed => CommandError {
-                kind: ErrorKind::NoExist,
-                message: "not subscribed to this channel".into(),
+            ChannelError::NotSubscribed => {
+                CommandError::new(ErrorKind::NoExist, "not subscribed to this channel").into()
             }
-            .into(),
-            ChannelError::ChannelNoExist => CommandError {
-                kind: ErrorKind::NoExist,
-                message: "nobody is subscribed to this channel".into(),
+            ChannelError::ChannelNoExist => {
+                CommandError::new(ErrorKind::NoExist, "nobody is subscribed to this channel").into()
             }
-            .into(),
         }
     }
 }
@@ -42,10 +34,7 @@ fn validate_channel_name(name: &str) -> Result<(), CommandError> {
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b':'))
     {
-        return Err(CommandError {
-            kind: ErrorKind::Arg,
-            message: "invalid channel name".into(),
-        });
+        return Err(CommandError::arg("invalid channel name"));
     }
 
     Ok(())

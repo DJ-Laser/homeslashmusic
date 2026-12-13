@@ -5,9 +5,7 @@ use hsm_ipc::{client::BatchRequestBuilder, requests};
 use crate::{
     protocol::{
         TagType,
-        ack::{
-            CommandError, ErrorKind, no_such_directory, no_such_song, stored_playlists_disabled,
-        },
+        ack::CommandError,
         args::{
             parse_filter_args, parse_filter_group, parse_filter_position, parse_filter_sort,
             parse_filter_window, parse_unsigned_int,
@@ -24,7 +22,7 @@ pub async fn albumart(
     let [_uri, offset] = ctx.args.fixed_params()?;
     let _ = parse_unsigned_int(offset)?;
 
-    Err(no_such_song().into())
+    Err(CommandError::no_such_song().into())
 }
 
 pub async fn readpicture(
@@ -33,7 +31,7 @@ pub async fn readpicture(
     let [_uri, offset] = ctx.args.fixed_params()?;
     let _ = parse_unsigned_int(offset)?;
 
-    Err(no_such_song().into())
+    Err(CommandError::no_such_song().into())
 }
 
 pub async fn readcomments(
@@ -41,7 +39,7 @@ pub async fn readcomments(
 ) -> Result<(), CommandDispatchError> {
     let [_uri] = ctx.args.fixed_params()?;
 
-    Err(no_such_song().into())
+    Err(CommandError::no_such_song().into())
 }
 
 async fn count_impl(
@@ -177,7 +175,7 @@ pub async fn searchaddpl(
     };
     let _filter = parse_filter_args(&mut params, FilterOp::Contains)?;
 
-    Err(stored_playlists_disabled().into())
+    Err(CommandError::stored_playlists_disabled().into())
 }
 
 pub async fn list(
@@ -187,14 +185,8 @@ pub async fn list(
     let list_type = params.remove(0);
 
     // Validate TYPE: any valid TagType, or deprecated "file"
-    let is_valid_type =
-        list_type.eq_ignore_ascii_case("file") || TagType::from_str(list_type).is_ok();
-    if !is_valid_type {
-        return Err(CommandError {
-            kind: ErrorKind::Arg,
-            message: format!("Unknown tag type: {list_type}"),
-        }
-        .into());
+    if !list_type.eq_ignore_ascii_case("file") {
+        let _ = TagType::from_str(list_type)?;
     }
 
     let _window = if params.len() >= 2 {
@@ -226,7 +218,7 @@ pub async fn listall(
     let params = ctx.args.params(0..=1)?;
     match params.first().map(|s| s.trim_matches('/')) {
         None | Some("") => Ok(()),
-        Some(_) => Err(no_such_directory().into()),
+        Some(_) => Err(CommandError::no_such_directory().into()),
     }
 }
 
@@ -236,7 +228,7 @@ pub async fn listallinfo(
     let params = ctx.args.params(0..=1)?;
     match params.first().map(|s| s.trim_matches('/')) {
         None | Some("") => Ok(()),
-        Some(_) => Err(no_such_directory().into()),
+        Some(_) => Err(CommandError::no_such_directory().into()),
     }
 }
 
@@ -246,7 +238,7 @@ pub async fn listfiles(
     let params = ctx.args.params(0..=1)?;
     match params.first().map(|s| s.trim_matches('/')) {
         None | Some("") => Ok(()),
-        Some(_) => Err(no_such_directory().into()),
+        Some(_) => Err(CommandError::no_such_directory().into()),
     }
 }
 
@@ -256,7 +248,7 @@ pub async fn lsinfo(
     let params = ctx.args.params(0..=1)?;
     match params.first().map(|s| s.trim_matches('/')) {
         None | Some("") => Ok(()),
-        Some(_) => Err(no_such_directory().into()),
+        Some(_) => Err(CommandError::no_such_directory().into()),
     }
 }
 

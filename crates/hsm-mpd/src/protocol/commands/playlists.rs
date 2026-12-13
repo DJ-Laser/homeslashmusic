@@ -2,7 +2,7 @@ use std::str::FromStr as _;
 
 use crate::{
     protocol::{
-        ack::{CommandError, ErrorKind, no_such_playlist, stored_playlists_disabled},
+        ack::CommandError,
         args::{SongRange, parse_filter_args, parse_filter_window, parse_unsigned_int},
         commands::{CommandContext, CommandDispatchError},
         filters::FilterOp,
@@ -18,7 +18,7 @@ pub async fn listplaylist(
         let _ = SongRange::from_str(range)?;
     }
 
-    Err(no_such_playlist().into())
+    Err(CommandError::no_such_playlist().into())
 }
 
 pub async fn listplaylistinfo(
@@ -29,7 +29,7 @@ pub async fn listplaylistinfo(
         let _ = SongRange::from_str(range)?;
     }
 
-    Err(no_such_playlist().into())
+    Err(CommandError::no_such_playlist().into())
 }
 
 pub async fn searchplaylist(
@@ -40,7 +40,7 @@ pub async fn searchplaylist(
     let _window = parse_filter_window(&mut params)?;
     let _filter = parse_filter_args(&mut params, FilterOp::Contains)?;
 
-    Err(no_such_playlist().into())
+    Err(CommandError::no_such_playlist().into())
 }
 
 pub async fn listplaylists(
@@ -48,7 +48,7 @@ pub async fn listplaylists(
 ) -> Result<(), CommandDispatchError> {
     let [] = ctx.args.fixed_params()?;
 
-    Err(stored_playlists_disabled().into())
+    Err(CommandError::stored_playlists_disabled().into())
 }
 
 pub async fn load(
@@ -62,7 +62,7 @@ pub async fn load(
         let _ = parse_unsigned_int(pos.trim_start_matches(['+', '-']))?;
     }
 
-    Err(no_such_playlist().into())
+    Err(CommandError::no_such_playlist().into())
 }
 
 pub async fn playlistadd(
@@ -73,7 +73,7 @@ pub async fn playlistadd(
         let _ = parse_unsigned_int(pos)?;
     }
 
-    Err(stored_playlists_disabled().into())
+    Err(CommandError::stored_playlists_disabled().into())
 }
 
 pub async fn playlistclear(
@@ -81,7 +81,7 @@ pub async fn playlistclear(
 ) -> Result<(), CommandDispatchError> {
     let [_name] = ctx.args.fixed_params()?;
 
-    Err(stored_playlists_disabled().into())
+    Err(CommandError::stored_playlists_disabled().into())
 }
 
 pub async fn playlistdelete(
@@ -90,7 +90,7 @@ pub async fn playlistdelete(
     let [_name, range] = ctx.args.fixed_params()?;
     let _ = SongRange::from_str(range)?;
 
-    Err(stored_playlists_disabled().into())
+    Err(CommandError::stored_playlists_disabled().into())
 }
 
 pub async fn playlistlength(
@@ -98,7 +98,7 @@ pub async fn playlistlength(
 ) -> Result<(), CommandDispatchError> {
     let [_name] = ctx.args.fixed_params()?;
 
-    Err(no_such_playlist().into())
+    Err(CommandError::no_such_playlist().into())
 }
 
 pub async fn playlistmove(
@@ -108,7 +108,7 @@ pub async fn playlistmove(
     let _ = SongRange::from_str(from)?;
     let _ = parse_unsigned_int(to)?;
 
-    Err(stored_playlists_disabled().into())
+    Err(CommandError::stored_playlists_disabled().into())
 }
 
 pub async fn rename(
@@ -116,7 +116,7 @@ pub async fn rename(
 ) -> Result<(), CommandDispatchError> {
     let [_name, _new_name] = ctx.args.fixed_params()?;
 
-    Err(stored_playlists_disabled().into())
+    Err(CommandError::stored_playlists_disabled().into())
 }
 
 pub async fn rm(
@@ -124,7 +124,7 @@ pub async fn rm(
 ) -> Result<(), CommandDispatchError> {
     let [_name] = ctx.args.fixed_params()?;
 
-    Err(stored_playlists_disabled().into())
+    Err(CommandError::stored_playlists_disabled().into())
 }
 
 pub async fn save(
@@ -134,12 +134,11 @@ pub async fn save(
     if let Some(mode) = params.get(1)
         && !matches!(&**mode, "create" | "append" | "replace")
     {
-        return Err(CommandError {
-            kind: ErrorKind::Arg,
-            message: "Unrecognized save mode, expected one of 'create', 'append', 'replace'".into(),
-        }
+        return Err(CommandError::arg(
+            "Unrecognized save mode, expected one of 'create', 'append', 'replace'",
+        )
         .into());
     }
 
-    Err(stored_playlists_disabled().into())
+    Err(CommandError::stored_playlists_disabled().into())
 }

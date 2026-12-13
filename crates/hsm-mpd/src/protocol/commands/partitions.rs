@@ -2,8 +2,10 @@ use std::io::Write as _;
 
 use crate::{
     protocol::{
-        ack::{CommandError, ErrorKind}, commands::{CommandContext, CommandDispatchError, outputs::DEFAULT_OUTPUT_NAME},
-    }, transport::SessionBuilder,
+        ack::{CommandError, ErrorKind},
+        commands::{CommandContext, CommandDispatchError, outputs::DEFAULT_OUTPUT_NAME},
+    },
+    transport::SessionBuilder,
 };
 
 pub const DEFAULT_PARTITION: &str = "default";
@@ -14,10 +16,7 @@ fn validate_partition_name(name: &str) -> Result<(), CommandError> {
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
     {
-        return Err(CommandError {
-            kind: ErrorKind::Arg,
-            message: "bad name".into(),
-        });
+        return Err(CommandError::arg("bad name"));
     }
 
     Ok(())
@@ -31,11 +30,7 @@ pub async fn partition(
     if name == DEFAULT_PARTITION {
         Ok(())
     } else {
-        Err(CommandError {
-            kind: ErrorKind::NoExist,
-            message: "partition does not exist".into(),
-        }
-        .into())
+        Err(CommandError::new(ErrorKind::NoExist, "partition does not exist").into())
     }
 }
 
@@ -56,17 +51,9 @@ pub async fn newpartition(
     validate_partition_name(name)?;
 
     if name == DEFAULT_PARTITION {
-        Err(CommandError {
-            kind: ErrorKind::Exist,
-            message: "name already exists".into(),
-        }
-        .into())
+        Err(CommandError::new(ErrorKind::Exist, "name already exists").into())
     } else {
-        Err(CommandError {
-            kind: ErrorKind::Unknown,
-            message: "Multiple partitions are not supported".into(),
-        }
-        .into())
+        Err(CommandError::new(ErrorKind::Unknown, "Multiple partitions are not supported").into())
     }
 }
 
@@ -76,17 +63,9 @@ pub async fn delpartition(
     let [name] = ctx.args.fixed_params()?;
 
     if name == DEFAULT_PARTITION {
-        Err(CommandError {
-            kind: ErrorKind::Unknown,
-            message: "cannot delete the default partition".into(),
-        }
-        .into())
+        Err(CommandError::new(ErrorKind::Unknown, "cannot delete the default partition").into())
     } else {
-        Err(CommandError {
-            kind: ErrorKind::NoExist,
-            message: "no such partition".into(),
-        }
-        .into())
+        Err(CommandError::new(ErrorKind::NoExist, "no such partition").into())
     }
 }
 
@@ -95,11 +74,7 @@ pub async fn moveoutput(
 ) -> Result<(), CommandDispatchError> {
     let [output_name] = ctx.args.fixed_params()?;
     if output_name != DEFAULT_OUTPUT_NAME {
-        return Err(CommandError {
-            kind: ErrorKind::NoExist,
-            message: "No such output".into(),
-        }
-        .into());
+        return Err(CommandError::no_such_output(output_name).into());
     }
 
     // Intentional no-op.

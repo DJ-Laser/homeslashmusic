@@ -20,10 +20,10 @@ pub async fn kill(
 ) -> Result<(), CommandDispatchError> {
     let [] = ctx.args.fixed_params()?;
 
-    Err(CommandError {
-        kind: ErrorKind::Permission,
-        message: "you don't have permission for kill".into(),
-    }
+    Err(CommandError::new(
+        ErrorKind::Permission,
+        "you don't have permission for \"kill\"",
+    )
     .into())
 }
 
@@ -32,11 +32,7 @@ pub async fn password(
 ) -> Result<(), CommandDispatchError> {
     let [_password] = ctx.args.fixed_params()?;
 
-    Err(CommandError {
-        kind: ErrorKind::Password,
-        message: "incorrect password".into(),
-    }
-    .into())
+    Err(CommandError::new(ErrorKind::Password, "incorrect password").into())
 }
 
 pub async fn ping(
@@ -54,17 +50,9 @@ pub async fn binarylimit(
     let limit = parse_unsigned_int(size)? as usize;
 
     if limit > MAX_BINARY_LIMIT {
-        return Err(CommandError {
-            kind: ErrorKind::Arg,
-            message: format!("Number too large: {limit}"),
-        }
-        .into());
+        return Err(CommandError::number_too_large(limit).into());
     } else if limit < MIN_BINARY_LIMIT {
-        return Err(CommandError {
-            kind: ErrorKind::Arg,
-            message: "value too small: {limit}".into(),
-        }
-        .into());
+        return Err(CommandError::number_too_small(limit).into());
     }
 
     ctx.session.set_binary_limit(limit);
@@ -80,10 +68,7 @@ pub async fn tagtypes(
         let tags = &params[1..];
 
         if tags.is_empty() {
-            return Err(CommandError {
-                kind: ErrorKind::Arg,
-                message: "Not enough arguments".into(),
-            });
+            return Err(CommandError::arg("Not enough arguments"));
         }
 
         tags.iter()
@@ -114,11 +99,7 @@ pub async fn tagtypes(
             *ctx.session.tag_types_mut() = parse_tags()?;
         }
         _ => {
-            return Err(CommandError {
-                kind: ErrorKind::Arg,
-                message: "Unknown sub command".into(),
-            }
-            .into());
+            return Err(CommandError::unknown_subcommand().into());
         }
     }
 
@@ -134,10 +115,7 @@ pub async fn protocol(
         let features = &params[1..];
 
         if features.is_empty() {
-            return Err(CommandError {
-                kind: ErrorKind::Arg,
-                message: "Not enough arguments".into(),
-            });
+            return Err(CommandError::arg("Not enough arguments"));
         }
 
         features
@@ -170,11 +148,7 @@ pub async fn protocol(
             *ctx.session.protocol_features_mut() &= !parse_features()?;
         }
         _ => {
-            return Err(CommandError {
-                kind: ErrorKind::Arg,
-                message: "Unknown sub command".into(),
-            }
-            .into());
+            return Err(CommandError::unknown_subcommand().into());
         }
     }
 
@@ -190,18 +164,12 @@ pub async fn stringnormalization(
         let options = &params[1..];
 
         if options.is_empty() {
-            return Err(CommandError {
-                kind: ErrorKind::Arg,
-                message: "Not enough arguments".into(),
-            });
+            return Err(CommandError::arg("Not enough arguments"));
         }
 
         for option in options {
             if &**option != "strip_diacritics" {
-                return Err(CommandError {
-                    kind: ErrorKind::Arg,
-                    message: "Unknown string normalization".into(),
-                });
+                return Err(CommandError::arg("Unknown string normalization"));
             }
         }
 
@@ -215,11 +183,7 @@ pub async fn stringnormalization(
         Some("clear" | "all") => {}
         Some("disable" | "enable") => parse_options()?,
         _ => {
-            return Err(CommandError {
-                kind: ErrorKind::Arg,
-                message: "Unknown sub command".into(),
-            }
-            .into());
+            return Err(CommandError::unknown_subcommand().into());
         }
     }
 

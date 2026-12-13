@@ -1,7 +1,7 @@
 use std::{mem, str::FromStr as _};
 
 use crate::protocol::{
-    ack::{CommandError, ErrorKind},
+    ack::CommandError,
     args::parse_unsigned_int_max,
     filters::{FilterExpr, FilterOp, TagType},
     tokenizer::escape_quoted,
@@ -19,10 +19,7 @@ impl<'a> FilterParser<'a> {
         let expr = this.parse_expression(0)?;
 
         if !this.input.is_empty() {
-            return Err(CommandError {
-                kind: ErrorKind::Arg,
-                message: "Unparsed garbage after expression".into(),
-            });
+            return Err(CommandError::arg("Unparsed garbage after expression"));
         }
 
         Ok(expr)
@@ -33,19 +30,11 @@ impl<'a> FilterParser<'a> {
         value: &str,
         op: FilterOp,
     ) -> Result<FilterExpr, CommandError> {
-        if tag.is_empty()
-            || !tag
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
-        {
-            return Err(CommandError {
-                kind: ErrorKind::Arg,
-                message: "Unknown filter type".into(),
-            });
-        }
-
         Ok(match tag {
-            "file" | "filename" => FilterExpr::FileEq(value.to_owned()),
+            "file" | "filename" => FilterExpr::FilePredicate {
+                op,
+                value: value.to_owned(),
+            },
             "base" => FilterExpr::Base(value.to_owned()),
             "modified-since" => FilterExpr::ModifiedSince(value.to_owned()),
             "added-since" => FilterExpr::AddedSince(value.to_owned()),
@@ -53,10 +42,7 @@ impl<'a> FilterParser<'a> {
                 FilterOp::Eq => FilterExpr::AudioFormat(value.to_owned()),
                 FilterOp::Regex => FilterExpr::AudioFormatMask(value.to_owned()),
                 _ => {
-                    return Err(CommandError {
-                        kind: ErrorKind::Arg,
-                        message: "'==' or '=~' expected".into(),
-                    });
+                    return Err(CommandError::arg("'==' or '=~' expected"));
                 }
             },
             "prio" => {
@@ -71,12 +57,7 @@ impl<'a> FilterParser<'a> {
             },
 
             tag => {
-                let Ok(tag) = TagType::from_str(tag) else {
-                    return Err(CommandError {
-                        kind: ErrorKind::Arg,
-                        message: format!("Unknown filter type: {tag}"),
-                    });
-                };
+                let tag = TagType::from_str(tag)?;
 
                 FilterExpr::TagPredicate {
                     tag: Some(tag),
@@ -127,10 +108,7 @@ impl<'a> FilterParser<'a> {
             .unwrap_or(self.input.len());
 
         if split_idx == 0 {
-            return Err(CommandError {
-                kind: ErrorKind::Arg,
-                message: "Word expected".into(),
-            });
+            return Err(CommandError::arg("Word expected"));
         }
 
         let s = std::mem::take(&mut self.input);
@@ -147,10 +125,7 @@ impl<'a> FilterParser<'a> {
             Some('"') => false,
 
             _ => {
-                return Err(CommandError {
-                    kind: ErrorKind::Arg,
-                    message: "Quoted string expected".into(),
-                });
+                return Err(CommandError::arg("Quoted string expected"));
             }
         };
 
@@ -159,10 +134,7 @@ impl<'a> FilterParser<'a> {
         self.trim_start();
 
         let Some(string) = string else {
-            return Err(CommandError {
-                kind: ErrorKind::Arg,
-                message: "Closing quote not found".into(),
-            });
+            return Err(CommandError::arg("Closing quote not found"));
         };
 
         Ok(string)
@@ -189,10 +161,9 @@ impl<'a> FilterParser<'a> {
             "!~" => (FilterOp::Regex, true),
 
             _ => {
-                return Err(CommandError {
-                    kind: ErrorKind::Arg,
-                    message: format!("Unknown filter operator: {op_str}"),
-                });
+                return Err(CommandError::arg(format!(
+                    "Unknown filter operator: {op_str}"
+                )));
             }
         };
 
@@ -208,17 +179,11 @@ impl<'a> FilterParser<'a> {
 
     fn parse_expression(&mut self, depth: usize) -> Result<FilterExpr, CommandError> {
         let Some('(') = self.peek() else {
-            return Err(CommandError {
-                kind: ErrorKind::Arg,
-                message: "'(' expected".into(),
-            });
+            return Err(CommandError::arg("'(' expected"));
         };
 
         if depth >= MAX_FILTER_DEPTH {
-            return Err(CommandError {
-                kind: ErrorKind::Arg,
-                message: "Expression is nested too deeply".into(),
-            });
+            return Err(CommandError::arg("Expression is nested too deeply"));
         }
 
         let depth = depth + 1;
@@ -240,10 +205,7 @@ impl<'a> FilterParser<'a> {
 
                 loop {
                     if self.parse_word()? != "AND" {
-                        return Err(CommandError {
-                            kind: ErrorKind::Arg,
-                            message: "'AND' expected".into(),
-                        });
+                        return Err(CommandError::arg("'AND' expected"));
                     }
 
                     filters.push(self.parse_expression(depth)?);
@@ -264,19 +226,13 @@ impl<'a> FilterParser<'a> {
                 self.trim_start();
 
                 let Some('(') = self.peek() else {
-                    return Err(CommandError {
-                        kind: ErrorKind::Arg,
-                        message: "'(' expected".into(),
-                    });
+                    return Err(CommandError::arg("'(' expected"));
                 };
 
                 let inner = self.parse_expression(depth)?;
 
                 let Some(')') = self.peek() else {
-                    return Err(CommandError {
-                        kind: ErrorKind::Arg,
-                        message: "')' expected".into(),
-                    });
+                    return Err(CommandError::arg("')' expected"));
                 };
 
                 self.advance(1);
@@ -290,14 +246,15 @@ impl<'a> FilterParser<'a> {
 
         let expr = match filter_type {
             "file" | "filename" => {
-                let (FilterOp::Eq, false) = self.parse_op()? else {
-                    return Err(CommandError {
-                        kind: ErrorKind::Arg,
-                        message: "Unsupported operator for 'file'".into(),
-                    });
-                };
+                let (op, inverted) = self.parse_op()?;
+                let value = self.parse_string()?.to_owned();
 
-                FilterExpr::FileEq(self.parse_string()?.to_owned())
+                let expr = FilterExpr::FilePredicate { op, value };
+                if inverted {
+                    FilterExpr::Not(Box::new(expr))
+                } else {
+                    expr
+                }
             }
 
             "base" => FilterExpr::Base(self.parse_string()?.to_owned()),
@@ -314,10 +271,7 @@ impl<'a> FilterParser<'a> {
                     (FilterOp::Eq, false) => FilterExpr::AudioFormat(value),
                     (FilterOp::Regex, false) => FilterExpr::AudioFormatMask(value),
                     _ => {
-                        return Err(CommandError {
-                            kind: ErrorKind::Arg,
-                            message: "'==' or '=~' expected".into(),
-                        });
+                        return Err(CommandError::arg("'==' or '=~' expected"));
                     }
                 }
             }
@@ -327,10 +281,7 @@ impl<'a> FilterParser<'a> {
                 let Some(rest) = s.strip_prefix(">=") else {
                     self.input = s;
 
-                    return Err(CommandError {
-                        kind: ErrorKind::Arg,
-                        message: "'>=' expected for 'prio'".into(),
-                    });
+                    return Err(CommandError::arg("'>=' expected"));
                 };
 
                 let start = s.len() - rest.len();
@@ -347,10 +298,7 @@ impl<'a> FilterParser<'a> {
                     "any" => None,
                     tag if let Ok(tag) = TagType::from_str(tag) => Some(tag),
                     _ => {
-                        return Err(CommandError {
-                            kind: ErrorKind::Arg,
-                            message: format!("Unknown filter type: {tag}"),
-                        });
+                        return Err(CommandError::arg(format!("Unknown filter type: {tag}")));
                     }
                 };
 
@@ -367,10 +315,7 @@ impl<'a> FilterParser<'a> {
         };
 
         let Some(')') = self.peek() else {
-            return Err(CommandError {
-                kind: ErrorKind::Arg,
-                message: "')' expected".into(),
-            });
+            return Err(CommandError::arg("')' expected"));
         };
 
         self.advance(1);

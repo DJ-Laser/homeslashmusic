@@ -7,7 +7,7 @@ use hsm_ipc::{
 
 use crate::{
     protocol::{
-        ack::{CommandError, ErrorKind},
+        ack::CommandError,
         args::{
             SongRange, parse_filter_args, parse_filter_sort, parse_filter_window,
             parse_insert_position, parse_time_range, parse_unsigned_int, parse_unsigned_int_max,
@@ -23,7 +23,7 @@ async fn add_impl<Q, R, F>(
     ctx: &mut CommandContext<'_, impl SessionBuilder>,
     map_query: F,
     provider_filter: Q::FilterKey,
-    not_found_error: &'static str,
+    not_found_error: impl FnOnce() -> CommandError,
 ) -> Result<Vec<QueuedTrackId>, CommandDispatchError>
 where
     Q: SearchQuery<Output: Into<InsertItem>>,
@@ -65,11 +65,7 @@ where
     };
 
     let Some(insert_item) = insert_item else {
-        return Err(CommandError {
-            kind: ErrorKind::NoExist,
-            message: not_found_error.into(),
-        }
-        .into());
+        return Err(not_found_error().into());
     };
 
     let track_ids = ctx
@@ -87,7 +83,7 @@ pub async fn add(
         &mut ctx,
         requests::SearchInsertItems,
         InsertItemFilterKey::Provider,
-        "No such directory",
+        CommandError::no_such_directory,
     )
     .await?;
 
@@ -101,16 +97,12 @@ pub async fn addid(
         &mut ctx,
         requests::SearchSongsOrTracks,
         SongOrTrackFilterKey::Provider,
-        "No such song",
+        CommandError::no_such_song,
     )
     .await?;
 
     let Some(first_id) = ids.first() else {
-        return Err(CommandError {
-            kind: ErrorKind::NoExist,
-            message: "No such song".into(),
-        }
-        .into());
+        return Err(CommandError::no_such_song().into());
     };
 
     writeln!(ctx.writer, "Id: {first_id}")?;
@@ -134,29 +126,17 @@ fn resolve_queue_range<T>(
     allow_open_ended: bool,
 ) -> Result<(usize, usize), CommandDispatchError> {
     if !allow_open_ended && songs.is_open_ended() {
-        return Err(CommandError {
-            kind: ErrorKind::Arg,
-            message: "Open-ended range not supported".into(),
-        }
-        .into());
+        return Err(CommandError::arg("Open-ended range not supported").into());
     }
 
     if songs.start() > queue.len() {
-        return Err(CommandError {
-            kind: ErrorKind::Arg,
-            message: format!("Bad song index: {}", songs.start()),
-        }
-        .into());
+        return Err(CommandError::bad_song_index(songs.start()).into());
     }
 
     if songs.is_open_ended() {
         return Ok((songs.start(), queue.len()));
     } else if songs.end() > queue.len() {
-        return Err(CommandError {
-            kind: ErrorKind::Arg,
-            message: format!("Bad song index: {}", songs.end()),
-        }
-        .into());
+        return Err(CommandError::bad_song_index(songs.end()).into());
     }
 
     Ok((songs.start(), songs.end()))
@@ -276,11 +256,7 @@ pub async fn playlistid(
 
     if let Some(target_id) = target_id {
         let Some((pos, track)) = queue.iter().enumerate().find(|(_, t)| t.id == target_id) else {
-            return Err(CommandError {
-                kind: ErrorKind::NoExist,
-                message: format!("No such song: {target_id}"),
-            }
-            .into());
+            return Err(CommandError::no_such_song_id(target_id).into());
         };
 
         write_queue_track(ctx.writer, pos, track)?;
@@ -425,11 +401,7 @@ pub async fn prioid(
         let id = QueuedTrackId(parse_unsigned_int(id)?.into());
 
         if !queue.contains(&id) {
-            return Err(CommandError {
-                kind: ErrorKind::NoExist,
-                message: format!("No such song: {id}"),
-            }
-            .into());
+            return Err(CommandError::no_such_song_id(id).into());
         }
     }
 
@@ -447,11 +419,7 @@ pub async fn rangeid(
     let queue = ctx.session.send(requests::GetQueuedTrackIds).await?;
 
     if !queue.contains(&id) {
-        return Err(CommandError {
-            kind: ErrorKind::NoExist,
-            message: format!("No such song: {id}"),
-        }
-        .into());
+        return Err(CommandError::no_such_song_id(id).into());
     }
 
     // Intentional no-op
@@ -533,19 +501,11 @@ pub async fn swap(
     let queue = ctx.session.send(requests::GetQueuedTrackIds).await?;
 
     if pos_a >= queue.len() {
-        return Err(CommandError {
-            kind: ErrorKind::Arg,
-            message: format!("Bad song index: {pos_a}"),
-        }
-        .into());
+        return Err(CommandError::bad_song_index(pos_a).into());
     }
 
     if pos_b >= queue.len() {
-        return Err(CommandError {
-            kind: ErrorKind::Arg,
-            message: format!("Bad song index: {pos_b}"),
-        }
-        .into());
+        return Err(CommandError::bad_song_index(pos_b).into());
     }
 
     swap_impl(&mut ctx, &queue, pos_a, pos_b).await
@@ -561,19 +521,11 @@ pub async fn swapid(
     let queue = ctx.session.send(requests::GetQueuedTrackIds).await?;
 
     let Some(pos_a) = queue.iter().position(|&id| id == id_a) else {
-        return Err(CommandError {
-            kind: ErrorKind::NoExist,
-            message: format!("No such song: {id_a}"),
-        }
-        .into());
+        return Err(CommandError::no_such_song_id(id_a).into());
     };
 
     let Some(pos_b) = queue.iter().position(|&id| id == id_b) else {
-        return Err(CommandError {
-            kind: ErrorKind::NoExist,
-            message: format!("No such song: {id_b}"),
-        }
-        .into());
+        return Err(CommandError::no_such_song_id(id_b).into());
     };
 
     swap_impl(&mut ctx, &queue, pos_a, pos_b).await
@@ -587,11 +539,7 @@ async fn tag_id_impl(
 
     let queue = ctx.session.send(requests::GetQueuedTrackIds).await?;
     if !queue.contains(&id) {
-        return Err(CommandError {
-            kind: ErrorKind::NoExist,
-            message: format!("No such song: {id}"),
-        }
-        .into());
+        return Err(CommandError::no_such_song_id(id).into());
     }
 
     Ok(())

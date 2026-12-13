@@ -9,7 +9,7 @@ use num_traits::Signed as _;
 
 use crate::{
     protocol::{
-        ack::{CommandError, ErrorKind},
+        ack::CommandError,
         filters::{FilterExpr, FilterOp, TagType},
     },
     session::IdleSubsystem,
@@ -27,26 +27,18 @@ fn parse_int_arg<N: num_traits::PrimInt + FromStr<Err = ParseIntError>>(
     let is_signed = N::min_value() < N::zero();
 
     let error = match error.kind() {
-        std::num::IntErrorKind::Empty | std::num::IntErrorKind::InvalidDigit => CommandError {
-            kind: ErrorKind::Arg,
-            message: format!("{msg}: {s}"),
-        },
-        std::num::IntErrorKind::PosOverflow => CommandError {
-            kind: ErrorKind::Arg,
-            message: format!("Number too large: {s}"),
-        },
-        std::num::IntErrorKind::NegOverflow => CommandError {
-            kind: ErrorKind::Arg,
-            message: if is_signed {
-                format!("Number too small: {s}")
+        std::num::IntErrorKind::Empty | std::num::IntErrorKind::InvalidDigit => {
+            CommandError::arg(format!("{msg}: {s}"))
+        }
+        std::num::IntErrorKind::PosOverflow => CommandError::number_too_large(s),
+        std::num::IntErrorKind::NegOverflow => {
+            if is_signed {
+                CommandError::number_too_small(s)
             } else {
-                format!("Number is negative: {s}")
-            },
-        },
-        _ => CommandError {
-            kind: ErrorKind::Arg,
-            message: format!("Failed to parse number: {s}"),
-        },
+                CommandError::number_is_negative(s)
+            }
+        }
+        _ => CommandError::arg(format!("Failed to parse number: {s}")),
     };
 
     Err(error)
@@ -59,10 +51,7 @@ pub fn parse_unsigned_int(s: &str) -> Result<u32, CommandError> {
 pub fn parse_unsigned_int_max(s: &str, max: u32) -> Result<u32, CommandError> {
     let value = parse_unsigned_int(s)?;
     if value > max {
-        return Err(CommandError {
-            kind: ErrorKind::Arg,
-            message: format!("Number too large: {value}"),
-        });
+        return Err(CommandError::number_too_large(s));
     }
 
     Ok(value)
@@ -75,57 +64,37 @@ pub fn parse_signed_int(s: &str) -> Result<i32, CommandError> {
 pub fn parse_signed_int_bounded(s: &str, min: i32, max: i32) -> Result<i32, CommandError> {
     let value = parse_signed_int(s)?;
     if value > max {
-        return Err(CommandError {
-            kind: ErrorKind::Arg,
-            message: format!("Number too large: {value}"),
-        });
+        return Err(CommandError::number_too_large(s));
     } else if value < min {
-        return Err(CommandError {
-            kind: ErrorKind::Arg,
-            message: format!("Number too small: {value}"),
-        });
+        return Err(CommandError::number_too_small(s));
     }
 
     Ok(value)
 }
 
 pub fn parse_float(s: &str) -> Result<f32, CommandError> {
-    s.parse().map_err(|_| CommandError {
-        kind: ErrorKind::Arg,
-        message: format!("Float expected: {s}"),
-    })
+    s.parse()
+        .map_err(|_| CommandError::arg(format!("Float expected: {s}")))
 }
 
 pub fn parse_bool(s: &str) -> Result<bool, CommandError> {
     match s {
         "0" => Ok(false),
         "1" => Ok(true),
-        _ => Err(CommandError {
-            kind: ErrorKind::Arg,
-            message: format!("Boolean (0/1) expected: {s}"),
-        }),
+        _ => Err(CommandError::arg(format!("Boolean (0/1) expected: {s}"))),
     }
 }
 
 pub fn parse_non_negative_duration(s: &str) -> Result<Duration, CommandError> {
     let seconds = parse_float(s)?;
     if !seconds.is_finite() {
-        return Err(CommandError {
-            kind: ErrorKind::Arg,
-            message: format!("Finite value expected: {s}"),
-        });
+        return Err(CommandError::arg(format!("Finite value expected: {s}")));
     } else if seconds < 0.0 {
-        return Err(CommandError {
-            kind: ErrorKind::Arg,
-            message: format!("Negative value not allowed: {s}"),
-        });
+        return Err(CommandError::number_is_negative(s));
     }
 
     let Ok(duration) = Duration::try_from_secs_f32(seconds) else {
-        return Err(CommandError {
-            kind: ErrorKind::Arg,
-            message: format!("Number too large: {s}"),
-        });
+        return Err(CommandError::number_too_large(s));
     };
 
     Ok(duration)
@@ -150,10 +119,7 @@ pub fn parse_insert_position(
     let target_idx = if let Some(rest) = s.strip_prefix('+') {
         let current_idx = current_id
             .and_then(|id| queue.iter().position(|&qid| qid == id))
-            .ok_or_else(|| CommandError {
-                kind: ErrorKind::PlayerSync,
-                message: "No current song".into(),
-            })?;
+            .ok_or_else(CommandError::no_current_song)?;
 
         let offset = parse_unsigned_int(rest)? as usize;
         if offset == 0 {
@@ -164,10 +130,7 @@ pub fn parse_insert_position(
     } else if let Some(rest) = s.strip_prefix('-') {
         let current_idx = current_id
             .and_then(|id| queue.iter().position(|&qid| qid == id))
-            .ok_or_else(|| CommandError {
-                kind: ErrorKind::PlayerSync,
-                message: "No current song".into(),
-            })?;
+            .ok_or_else(CommandError::no_current_song)?;
 
         let offset = parse_unsigned_int(rest)? as usize;
         if offset == 0 {
@@ -176,20 +139,14 @@ pub fn parse_insert_position(
 
         current_idx
             .checked_sub(offset)
-            .ok_or_else(|| CommandError {
-                kind: ErrorKind::Arg,
-                message: format!("Number too large: {offset}"),
-            })?
+            .ok_or_else(|| CommandError::number_too_large(s))?
     } else {
         parse_unsigned_int(s)? as usize
     };
 
     if let Some(move_ids) = move_ids {
         if target_idx + move_ids.len() > queue.len() {
-            return Err(CommandError {
-                kind: ErrorKind::Arg,
-                message: "Bad song index".into(),
-            });
+            return Err(CommandError::bad_song_index(target_idx));
         }
 
         let moving_set: HashSet<_> = move_ids.iter().copied().collect();
@@ -205,10 +162,7 @@ pub fn parse_insert_position(
         })
     } else {
         if target_idx > queue.len() {
-            return Err(CommandError {
-                kind: ErrorKind::Arg,
-                message: "Bad song index".into(),
-            });
+            return Err(CommandError::bad_song_index(target_idx));
         }
 
         Ok(match queue.get(target_idx) {
@@ -223,10 +177,7 @@ pub fn parse_filter_args(
     default_filter_op: FilterOp,
 ) -> Result<FilterExpr, CommandError> {
     if params.is_empty() {
-        return Err(CommandError {
-            kind: ErrorKind::Arg,
-            message: "Incorrect number of filter arguments".into(),
-        });
+        return Err(CommandError::arg("Incorrect number of filter arguments"));
     }
 
     let mut filters = Vec::new();
@@ -240,10 +191,7 @@ pub fn parse_filter_args(
         }
 
         if params.len() < 2 {
-            return Err(CommandError {
-                kind: ErrorKind::Arg,
-                message: "Incorrect number of filter arguments".into(),
-            });
+            return Err(CommandError::arg("Incorrect number of filter arguments"));
         }
 
         filters.push(FilterExpr::from_tag_value(
@@ -264,16 +212,7 @@ pub fn parse_filter_sort(params: &mut Vec<&mut str>) -> Result<Option<TagType>, 
 
     let window_idx = params.len() - 2;
     let res = match (&*params[window_idx], &*params[window_idx + 1]) {
-        ("sort", sort_tag) => {
-            let Ok(sort_tag) = TagType::from_str(sort_tag) else {
-                return Err(CommandError {
-                    kind: ErrorKind::Arg,
-                    message: "Unknown sort tag".into(),
-                });
-            };
-
-            Ok(sort_tag)
-        }
+        ("sort", sort_tag) => TagType::from_str(sort_tag),
         _ => return Ok(None),
     };
 
@@ -331,13 +270,10 @@ pub fn parse_filter_window(params: &mut Vec<&mut str>) -> Result<Option<SongRang
 }
 
 pub fn parse_time_range(s: &str) -> Result<(Option<f32>, Option<f32>), CommandError> {
-    let error: CommandError = CommandError {
-        kind: ErrorKind::Arg,
-        message: "Bad range".into(),
-    };
+    let err_bad_range = || CommandError::arg("Bad range");
 
     let Some((start, end)) = s.split_once(':') else {
-        return Err(error);
+        return Err(err_bad_range());
     };
 
     let parse_time = |time: &str| {
@@ -357,17 +293,17 @@ pub fn parse_time_range(s: &str) -> Result<(Option<f32>, Option<f32>), CommandEr
     };
 
     let Ok(start) = parse_time(start) else {
-        return Err(error);
+        return Err(err_bad_range());
     };
 
     let Ok(end) = parse_time(end) else {
-        return Err(error);
+        return Err(err_bad_range());
     };
 
     if let (Some(start), Some(end)) = (start, end)
         && start > end
     {
-        return Err(error);
+        return Err(err_bad_range());
     }
 
     Ok((start, end))
@@ -386,10 +322,9 @@ impl OneshotMode {
             "0" => Ok(Self::Off),
             "1" => Ok(Self::On),
             "oneshot" => Ok(Self::Oneshot),
-            _ => Err(CommandError {
-                kind: ErrorKind::Arg,
-                message: format!("Unrecognized {label} mode, expected 0, 1, or oneshot"),
-            }),
+            _ => Err(CommandError::arg(format!(
+                "Unrecognized {label} mode, expected 0, 1, or oneshot"
+            ))),
         }
     }
 }
@@ -421,10 +356,9 @@ impl FromStr for ReplayGainMode {
             "track" => Ok(Self::Track),
             "album" => Ok(Self::Album),
             "auto" => Ok(Self::Auto),
-            _ => Err(CommandError {
-                kind: ErrorKind::Arg,
-                message: "Unrecognized replay gain mode".into(),
-            }),
+            unknown => Err(CommandError::arg(format!(
+                "Unrecognized replay gain mode: {unknown}"
+            ))),
         }
     }
 }
@@ -464,10 +398,7 @@ impl SongRange {
 
     pub fn new(start: usize, end: usize) -> Result<Self, CommandError> {
         if start > end {
-            return Err(CommandError {
-                kind: ErrorKind::Arg,
-                message: format!("Malformed range: {start}:{end}"),
-            });
+            return Err(CommandError::arg(format!("Malformed range: {start}:{end}")));
         }
 
         Ok(Self(Range { start, end }))
@@ -552,10 +483,9 @@ impl FromStr for IdleSubsystem {
             "message" => Ok(Self::Message),
             "neighbor" => Ok(Self::Neighbor),
             "mount" => Ok(Self::Mount),
-            _ => Err(CommandError {
-                kind: ErrorKind::Arg,
-                message: format!("Unrecognized idle event: {s}"),
-            }),
+            unknown => Err(CommandError::arg(format!(
+                "Unrecognized idle event: {unknown}"
+            ))),
         }
     }
 }
@@ -594,10 +524,9 @@ impl FromStr for ProtocolFeature {
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s {
             "hide_playlists_in_root" => Ok(Self::HidePlaylistsInRoot),
-            _ => Err(CommandError {
-                kind: ErrorKind::Arg,
-                message: "Unknown protocol feature".into(),
-            }),
+            unknown => Err(CommandError::arg(format!(
+                "Unknown protocol feature: {unknown}"
+            ))),
         }
     }
 }
@@ -652,10 +581,7 @@ impl FromStr for TagType {
             "musicbrainz_releasegroupid" => Ok(Self::MusicBrainzReleaseGroupId),
             "musicbrainz_releasetrackid" => Ok(Self::MusicBrainzReleaseTrackId),
             "musicbrainz_workid" => Ok(Self::MusicBrainzWorkId),
-            unknown => Err(CommandError {
-                kind: ErrorKind::Arg,
-                message: format!("Unknown tag type: {unknown}"),
-            }),
+            unknown => Err(CommandError::arg(format!("Unknown tag type: {unknown}"))),
         }
     }
 }

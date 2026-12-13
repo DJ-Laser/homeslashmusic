@@ -6,7 +6,7 @@ use hsm_ipc::{
 
 use crate::{
     protocol::{
-        ack::{CommandError, ErrorKind},
+        ack::CommandError,
         args::{parse_bool, parse_non_negative_duration, parse_seek_position, parse_unsigned_int},
         commands::{CommandContext, CommandDispatchError},
     },
@@ -110,11 +110,7 @@ pub async fn play(
     };
 
     if !found {
-        return Err(CommandError {
-            kind: ErrorKind::Arg,
-            message: format!("Bad song index: {pos}"),
-        }
-        .into());
+        return Err(CommandError::bad_song_index(pos).into());
     }
 
     Ok(())
@@ -129,13 +125,13 @@ pub async fn playid(
         [] => {
             ctx.session.send(requests::Play).await?;
         }
-        [pos] => {
+        [track_id] => {
             // MPD treats `playid -1` as "start playing current/first track without jumping"
-            if *pos == "-1" {
+            if *track_id == "-1" {
                 ctx.session.send(requests::Play).await?;
                 return Ok(());
             }
-            let track_id = QueuedTrackId(parse_unsigned_int(pos)?.into());
+            let track_id = QueuedTrackId(parse_unsigned_int(track_id)?.into());
 
             let mut batch = BatchRequestBuilder::new();
             let jump = batch.push(requests::GoToTrack(track_id));
@@ -154,11 +150,7 @@ pub async fn playid(
             };
 
             if !found {
-                return Err(CommandError {
-                    kind: ErrorKind::NoExist,
-                    message: format!("No such song: {pos}"),
-                }
-                .into());
+                return Err(CommandError::no_such_song_id(track_id).into());
             }
         }
         _ => unreachable!(),
@@ -207,27 +199,15 @@ pub async fn seek(
     let state = res.take(state)?;
 
     if state == PlaybackState::Stopped {
-        return Err(CommandError {
-            kind: ErrorKind::PlayerSync,
-            message: "Not playing".into(),
-        }
-        .into());
+        return Err(CommandError::not_playing().into());
     }
 
     let Some(&track_id) = queue.get(pos) else {
-        return Err(CommandError {
-            kind: ErrorKind::Arg,
-            message: format!("Bad song index: {pos}"),
-        }
-        .into());
+        return Err(CommandError::bad_song_index(pos).into());
     };
 
     if !play_and_seek_track(&mut ctx, track_id, time).await? {
-        return Err(CommandError {
-            kind: ErrorKind::Arg,
-            message: format!("Bad song index: {pos}"),
-        }
-        .into());
+        return Err((CommandError::bad_song_index(pos)).into());
     }
 
     Ok(())
@@ -243,19 +223,11 @@ pub async fn seekid(
     let state = ctx.session.send(requests::GetPlaybackState).await?;
 
     if state == PlaybackState::Stopped {
-        return Err(CommandError {
-            kind: ErrorKind::PlayerSync,
-            message: "Not playing".into(),
-        }
-        .into());
+        return Err(CommandError::not_playing().into());
     }
 
     if !play_and_seek_track(&mut ctx, track_id, time).await? {
-        return Err(CommandError {
-            kind: ErrorKind::NoExist,
-            message: format!("No such song: {track_id}"),
-        }
-        .into());
+        return Err(CommandError::no_such_song_id(track_id).into());
     }
 
     Ok(())
@@ -269,11 +241,7 @@ pub async fn seekcur(
     let state = ctx.session.send(requests::GetPlaybackState).await?;
 
     if state == PlaybackState::Stopped {
-        return Err(CommandError {
-            kind: ErrorKind::PlayerSync,
-            message: "Not playing".into(),
-        }
-        .into());
+        return Err(CommandError::not_playing().into());
     }
 
     match parse_seek_position(time)? {
@@ -290,11 +258,7 @@ pub async fn seekcur(
         SeekPosition::To(position) => {
             let Some(current_id) = ctx.session.send(requests::GetCurrentQueuedTrackId).await?
             else {
-                return Err(CommandError {
-                    kind: ErrorKind::PlayerSync,
-                    message: "Not playing".into(),
-                }
-                .into());
+                return Err(CommandError::not_playing().into());
             };
 
             ctx.session

@@ -69,10 +69,10 @@ impl From<CommandError> for CommandDispatchError {
 impl From<SessionError> for CommandDispatchError {
     fn from(value: SessionError) -> Self {
         error!("Error connecting to hsm-server: {value}");
-        Self::Protocol(CommandError {
-            kind: ErrorKind::System,
-            message: "Unexpected error occurred".into(),
-        })
+        Self::Protocol(CommandError::new(
+            ErrorKind::System,
+            "Unexpected error occurred",
+        ))
     }
 }
 
@@ -81,24 +81,16 @@ impl From<hsm_ipc::client::ClientError> for CommandDispatchError {
         use hsm_ipc::client::ClientError;
 
         let error = match value {
-            ClientError::Protocol(hsm_ipc::ProtocolError::NotFound(msg)) => CommandError {
-                kind: ErrorKind::NoExist,
-                message: msg,
-            },
-            ClientError::Protocol(hsm_ipc::ProtocolError::Arguments(msg)) => CommandError {
-                kind: ErrorKind::Arg,
-                message: msg,
-            },
-            ClientError::Protocol(hsm_ipc::ProtocolError::RequestNotPermitted(msg)) => {
-                CommandError {
-                    kind: ErrorKind::Permission,
-                    message: msg,
-                }
+            ClientError::Protocol(hsm_ipc::ProtocolError::NotFound(msg)) => {
+                CommandError::new(ErrorKind::NoExist, msg)
             }
-            other => CommandError {
-                kind: ErrorKind::System,
-                message: other.to_string(),
-            },
+            ClientError::Protocol(hsm_ipc::ProtocolError::Arguments(msg)) => {
+                CommandError::new(ErrorKind::Arg, msg)
+            }
+            ClientError::Protocol(hsm_ipc::ProtocolError::RequestNotPermitted(msg)) => {
+                CommandError::new(ErrorKind::Permission, msg)
+            }
+            other => CommandError::new(ErrorKind::System, other.to_string()),
         };
 
         Self::Protocol(error)
@@ -316,10 +308,10 @@ async fn handle_idle<L: MpdListener, S: SessionBuilder>(
 async fn handle_noidle(
     mut ctx: CommandContext<'_, impl SessionBuilder>,
 ) -> Result<CommandOutcome, CommandDispatchError> {
-    let [] = ctx.args.fixed_params().map_err(|_| CommandError {
-        kind: ErrorKind::Unknown,
-        message: "unknown command \"noidle\"".into(),
-    })?;
+    let [] = ctx
+        .args
+        .fixed_params()
+        .map_err(|_| CommandError::new(ErrorKind::Unknown, "unknown command \"noidle\""))?;
 
     Ok(CommandOutcome::Silent)
 }
@@ -385,10 +377,10 @@ macro_rules! register_commands {
                     _ => (
                         "",
                         Err(
-                            CommandError {
-                                kind: ErrorKind::Unknown,
-                                message: format!("unknown command \"{command_name}\""),
-                            }
+                            CommandError::new(
+                                ErrorKind::Unknown,
+                                format!("unknown command \"{command_name}\""),
+                            )
                             .into(),
                         ),
                     ),

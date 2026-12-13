@@ -2,7 +2,7 @@ use std::io::Write as _;
 
 use crate::{
     protocol::{
-        ack::{CommandError, ErrorKind},
+        ack::CommandError,
         commands::{CommandContext, CommandDispatchError},
     },
     transport::SessionBuilder,
@@ -13,11 +13,7 @@ pub async fn mount(
 ) -> Result<(), CommandDispatchError> {
     let [_path, _uri] = ctx.args.fixed_params()?;
 
-    Err(CommandError {
-        kind: ErrorKind::Arg,
-        message: "Unrecognized storage URI".into(),
-    }
-    .into())
+    Err(CommandError::arg("Unrecognized storage URI").into())
 }
 
 pub async fn unmount(
@@ -25,11 +21,7 @@ pub async fn unmount(
 ) -> Result<(), CommandDispatchError> {
     let [_path] = ctx.args.fixed_params()?;
 
-    Err(CommandError {
-        kind: ErrorKind::Arg,
-        message: "Not a mount point".into(),
-    }
-    .into())
+    Err(CommandError::arg("Not a mount point").into())
 }
 
 pub async fn listmounts(
@@ -48,9 +40,5 @@ pub async fn listneighbors(
 ) -> Result<(), CommandDispatchError> {
     let [] = ctx.args.fixed_params()?;
 
-    Err(CommandError {
-        kind: ErrorKind::Unknown,
-        message: "No neighbor plugin configured".into(),
-    }
-    .into())
+    Err(CommandError::arg("No neighbor plugin configured").into())
 }

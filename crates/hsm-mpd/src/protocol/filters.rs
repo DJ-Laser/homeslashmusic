@@ -63,7 +63,11 @@ pub enum FilterExpr {
         value: String,
     },
 
-    FileEq(String),
+    FilePredicate {
+        op: FilterOp,
+        value: String,
+    },
+
     Base(String),
     ModifiedSince(String),
     AddedSince(String),
@@ -223,7 +227,10 @@ mod test {
     fn special_attributes() {
         assert_eq!(
             parse_expr(r#"(file == "music/track.flac")"#).unwrap(),
-            FilterExpr::FileEq("music/track.flac".into())
+            FilterExpr::FilePredicate {
+                op: FilterOp::Eq,
+                value: "music/track.flac".into()
+            }
         );
         assert_eq!(
             parse_expr(r#"(base "music/rock")"#).unwrap(),

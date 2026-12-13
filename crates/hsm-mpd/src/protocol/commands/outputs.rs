@@ -2,7 +2,7 @@ use std::io::Write as _;
 
 use crate::{
     protocol::{
-        ack::{CommandError, ErrorKind},
+        ack::CommandError,
         args::parse_unsigned_int,
         commands::{CommandContext, CommandDispatchError},
     },
@@ -14,11 +14,7 @@ pub const DEFAULT_OUTPUT_NAME: &str = "default detected output";
 fn validate_output_id(id_str: &str) -> Result<(), CommandDispatchError> {
     let id = parse_unsigned_int(id_str)?;
     if id != 0 {
-        return Err(CommandError {
-            kind: ErrorKind::NoExist,
-            message: "No such audio output".into(),
-        }
-        .into());
+        return Err(CommandError::no_such_output(id).into());
     }
 
     Ok(())
@@ -73,9 +69,5 @@ pub async fn outputset(
     let [id, _name, _value] = ctx.args.fixed_params()?;
     validate_output_id(id)?;
 
-    Err(CommandError {
-        kind: ErrorKind::Arg,
-        message: "Unsupported attribute".into(),
-    }
-    .into())
+    Err(CommandError::arg("Unsupported attribute").into())
 }
