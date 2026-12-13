@@ -7,6 +7,7 @@ use crate::{
         ack::{CommandError, ErrorKind},
         args::{ProtocolFeature, parse_unsigned_int},
         commands::{CommandContext, CommandDispatchError},
+        filters::TagType,
     },
     transport::SessionBuilder,
 };
@@ -75,50 +76,42 @@ pub async fn tagtypes(
 ) -> Result<(), CommandDispatchError> {
     let params = ctx.args.params(0..)?;
 
+    let parse_tags = || {
+        let tags = &params[1..];
+
+        if tags.is_empty() {
+            return Err(CommandError {
+                kind: ErrorKind::Arg,
+                message: "Not enough arguments".into(),
+            });
+        }
+
+        tags.iter()
+            .map(|s| TagType::from_str(s))
+            .collect::<Result<BitFlags<TagType>, _>>()
+    };
+
     match params.first().map(|s| &**s) {
-        None | Some("available") => {
-            for tag in [
-                "Artist",
-                "ArtistSort",
-                "Album",
-                "AlbumSort",
-                "AlbumArtist",
-                "AlbumArtistSort",
-                "Title",
-                "Track",
-                "Name",
-                "Genre",
-                "Date",
-                "OriginalDate",
-                "Composer",
-                "Performer",
-                "Conductor",
-                "Work",
-                "Grouping",
-                "Comment",
-                "Disc",
-                "Label",
-                "MUSICBRAINZ_ARTISTID",
-                "MUSICBRAINZ_ALBUMID",
-                "MUSICBRAINZ_ALBUMARTISTID",
-                "MUSICBRAINZ_TRACKID",
-                "MUSICBRAINZ_RELEASETRACKID",
-                "MUSICBRAINZ_WORKID",
-            ] {
+        None => {
+            for tag in ctx.session.tag_types() {
                 writeln!(ctx.writer, "tagtype: {tag}")?;
             }
         }
-        Some("clear" | "all") => {}
-        Some("disable" | "enable" | "reset") => {
-            let names = &params[1..];
-
-            if names.is_empty() {
-                return Err(CommandError {
-                    kind: ErrorKind::Arg,
-                    message: "Not enough arguments".into(),
-                }
-                .into());
+        Some("available") => {
+            for tag in TagType::all() {
+                writeln!(ctx.writer, "tagtype: {tag}")?;
             }
+        }
+        Some("clear") => *ctx.session.tag_types_mut() = TagType::empty(),
+        Some("all") => *ctx.session.tag_types_mut() = TagType::all(),
+        Some("enable") => {
+            *ctx.session.tag_types_mut() |= parse_tags()?;
+        }
+        Some("disable") => {
+            *ctx.session.tag_types_mut() &= !parse_tags()?;
+        }
+        Some("reset") => {
+            *ctx.session.tag_types_mut() = parse_tags()?;
         }
         _ => {
             return Err(CommandError {
@@ -136,6 +129,22 @@ pub async fn protocol(
     mut ctx: CommandContext<'_, impl SessionBuilder>,
 ) -> Result<(), CommandDispatchError> {
     let params = ctx.args.params(0..)?;
+
+    let parse_features = || {
+        let features = &params[1..];
+
+        if features.is_empty() {
+            return Err(CommandError {
+                kind: ErrorKind::Arg,
+                message: "Not enough arguments".into(),
+            });
+        }
+
+        features
+            .iter()
+            .map(|s| ProtocolFeature::from_str(s))
+            .collect::<Result<BitFlags<ProtocolFeature>, _>>()
+    };
 
     match params.first().map(|s| &**s) {
         None => {
@@ -155,50 +164,10 @@ pub async fn protocol(
             *ctx.session.protocol_features_mut() = ProtocolFeature::all();
         }
         Some("enable") => {
-            let features = &params[1..];
-
-            if features.is_empty() {
-                return Err(CommandError {
-                    kind: ErrorKind::Arg,
-                    message: "Not enough arguments".into(),
-                }
-                .into());
-            }
-
-            let parsed = features
-                .iter()
-                .map(|s| {
-                    ProtocolFeature::from_str(s).map_err(|()| CommandError {
-                        kind: ErrorKind::Arg,
-                        message: format!("Unknown protocol feature: {s}"),
-                    })
-                })
-                .collect::<Result<BitFlags<ProtocolFeature>, _>>()?;
-
-            *ctx.session.protocol_features_mut() |= parsed;
+            *ctx.session.protocol_features_mut() |= parse_features()?;
         }
         Some("disable") => {
-            let features = &params[1..];
-
-            if features.is_empty() {
-                return Err(CommandError {
-                    kind: ErrorKind::Arg,
-                    message: "Not enough arguments".into(),
-                }
-                .into());
-            }
-
-            let parsed = features
-                .iter()
-                .map(|s| {
-                    ProtocolFeature::from_str(s).map_err(|()| CommandError {
-                        kind: ErrorKind::Arg,
-                        message: format!("Unknown protocol feature: {s}"),
-                    })
-                })
-                .collect::<Result<BitFlags<ProtocolFeature>, _>>()?;
-
-            *ctx.session.protocol_features_mut() &= !parsed;
+            *ctx.session.protocol_features_mut() &= !parse_features()?;
         }
         _ => {
             return Err(CommandError {
@@ -217,22 +186,34 @@ pub async fn stringnormalization(
 ) -> Result<(), CommandDispatchError> {
     let params = ctx.args.params(0..)?;
 
-    match params.first().map(|s| &**s) {
-        None | Some("available") => {
-            writeln!(ctx.writer, "option: strip_diacritics")?;
-        }
-        Some("clear" | "all") => {}
-        Some("disable" | "enable") => {
-            let options = &params[1..];
+    let parse_options = || {
+        let options = &params[1..];
 
-            if options.is_empty() {
+        if options.is_empty() {
+            return Err(CommandError {
+                kind: ErrorKind::Arg,
+                message: "Not enough arguments".into(),
+            });
+        }
+
+        for option in options {
+            if &**option != "strip_diacritics" {
                 return Err(CommandError {
                     kind: ErrorKind::Arg,
-                    message: "Not enough arguments".into(),
-                }
-                .into());
+                    message: "Unknown string normalization".into(),
+                });
             }
         }
+
+        Ok(())
+    };
+
+    match params.first().map(|s| &**s) {
+        None | Some("available") => {
+            writeln!(ctx.writer, "stringnormalization: strip_diacritics")?;
+        }
+        Some("clear" | "all") => {}
+        Some("disable" | "enable") => parse_options()?,
         _ => {
             return Err(CommandError {
                 kind: ErrorKind::Arg,

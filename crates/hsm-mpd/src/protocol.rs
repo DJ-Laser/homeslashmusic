@@ -16,6 +16,7 @@ use crate::{
 };
 
 pub use args::ProtocolFeature;
+pub use filters::TagType;
 
 const MPD_GREETING: &str = "OK MPD 0.25.0\n";
 

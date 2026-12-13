@@ -1,9 +1,9 @@
-use std::mem;
+use std::{mem, str::FromStr as _};
 
 use crate::protocol::{
     ack::{CommandError, ErrorKind},
     args::parse_unsigned_int_max,
-    filters::{FilterExpr, FilterOp},
+    filters::{FilterExpr, FilterOp, TagType},
     tokenizer::escape_quoted,
 };
 
@@ -64,11 +64,26 @@ impl<'a> FilterParser<'a> {
                 FilterExpr::PriorityGrEq(prio)
             }
 
-            tag => FilterExpr::TagPredicate {
-                tag: tag.to_ascii_lowercase(),
+            "any" => FilterExpr::TagPredicate {
+                tag: None,
                 op,
                 value: value.to_owned(),
             },
+
+            tag => {
+                let Ok(tag) = TagType::from_str(tag) else {
+                    return Err(CommandError {
+                        kind: ErrorKind::Arg,
+                        message: format!("Unknown filter type: {tag}"),
+                    });
+                };
+
+                FilterExpr::TagPredicate {
+                    tag: Some(tag),
+                    op,
+                    value: value.to_owned(),
+                }
+            }
         })
     }
 
@@ -328,7 +343,17 @@ impl<'a> FilterParser<'a> {
             }
 
             tag => {
-                let tag = tag.to_ascii_lowercase();
+                let tag = match tag {
+                    "any" => None,
+                    tag if let Ok(tag) = TagType::from_str(tag) => Some(tag),
+                    _ => {
+                        return Err(CommandError {
+                            kind: ErrorKind::Arg,
+                            message: format!("Unknown filter type: {tag}"),
+                        });
+                    }
+                };
+
                 let (op, inverted) = self.parse_op()?;
                 let value = self.parse_string()?.to_owned();
 

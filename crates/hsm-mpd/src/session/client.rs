@@ -12,7 +12,7 @@ use smol::{
 };
 
 use crate::{
-    protocol::ProtocolFeature,
+    protocol::{ProtocolFeature, TagType},
     session::{
         SessionError, SharedSessionState,
         channels::ChannelMessage,
@@ -38,6 +38,7 @@ pub struct ClientSession<R, W> {
     channel_rx: channel::Receiver<ChannelMessage>,
 
     protocol_features: BitFlags<ProtocolFeature>,
+    tag_types: BitFlags<TagType>,
     binary_limit: usize,
 }
 
@@ -58,6 +59,7 @@ impl<R, W> ClientSession<R, W> {
             channel_tx,
             channel_rx,
             protocol_features: ProtocolFeature::empty(),
+            tag_types: TagType::all(),
             binary_limit: 8192,
         }
     }
@@ -109,6 +111,14 @@ impl<R, W> ClientSession<R, W> {
 
     pub fn protocol_features_mut(&mut self) -> &mut BitFlags<ProtocolFeature> {
         &mut self.protocol_features
+    }
+
+    pub fn tag_types(&self) -> BitFlags<TagType> {
+        self.tag_types
+    }
+
+    pub fn tag_types_mut(&mut self) -> &mut BitFlags<TagType> {
+        &mut self.tag_types
     }
 
     pub fn binary_limit(&self) -> usize {

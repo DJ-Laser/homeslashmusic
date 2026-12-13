@@ -1,6 +1,51 @@
+use enumflags2::bitflags;
+
 use crate::protocol::{ack::CommandError, filters::parser::FilterParser};
 
 mod parser;
+
+#[bitflags]
+#[repr(u64)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum TagType {
+    Artist,
+    ArtistSort,
+    Album,
+    AlbumSort,
+    AlbumArtist,
+    AlbumArtistSort,
+    Title,
+    TitleSort,
+    Track,
+    Name,
+    Genre,
+    Mood,
+    Date,
+    OriginalDate,
+    Composer,
+    ComposerSort,
+    Performer,
+    Conductor,
+    Work,
+    Ensemble,
+    Movement,
+    MovementNumber,
+    ShowMovement,
+    Location,
+    Grouping,
+    Comment,
+    Disc,
+    DiscSubtitle,
+    Label,
+    ReleaseType,
+    MusicBrainzArtistId,
+    MusicBrainzAlbumId,
+    MusicBrainzAlbumArtistId,
+    MusicBrainzTrackId,
+    MusicBrainzReleaseGroupId,
+    MusicBrainzReleaseTrackId,
+    MusicBrainzWorkId,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum FilterOp {
@@ -13,7 +58,7 @@ pub enum FilterOp {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum FilterExpr {
     TagPredicate {
-        tag: String,
+        tag: Option<TagType>,
         op: FilterOp,
         value: String,
     },
@@ -41,12 +86,6 @@ impl FilterExpr {
 
     pub fn normalize(self) -> Self {
         match self {
-            Self::TagPredicate { tag, op, value } => Self::TagPredicate {
-                tag: tag.to_ascii_lowercase(),
-                op,
-                value,
-            },
-
             FilterExpr::Not(inner) => match inner.normalize() {
                 FilterExpr::Not(double_negated) => *double_negated,
                 other => Self::Not(Box::new(other)),
@@ -97,9 +136,18 @@ mod test {
         assert_eq!(
             parse_expr(r#"(Artist == "Daft Punk")"#).unwrap(),
             FilterExpr::TagPredicate {
-                tag: "artist".into(),
+                tag: Some(TagType::Artist),
                 op: FilterOp::Eq,
                 value: "Daft Punk".into(),
+            }
+        );
+
+        assert_eq!(
+            parse_expr(r#"(any == "ULTIMATUM")"#).unwrap(),
+            FilterExpr::TagPredicate {
+                tag: None,
+                op: FilterOp::Eq,
+                value: "ULTIMATUM".into(),
             }
         );
 
@@ -107,7 +155,7 @@ mod test {
         assert_eq!(
             parse_expr(r"(Title contains 'Can\'t Stop\\Won\'t Stop')").unwrap(),
             FilterExpr::TagPredicate {
-                tag: "title".into(),
+                tag: Some(TagType::Title),
                 op: FilterOp::Contains,
                 value: r"Can't Stop\Won't Stop".into(),
             }
@@ -117,7 +165,7 @@ mod test {
         assert_eq!(
             parse_expr(r#"(AlbumArtist != "")"#).unwrap(),
             FilterExpr::Not(Box::new(FilterExpr::TagPredicate {
-                tag: "albumartist".into(),
+                tag: Some(TagType::AlbumArtist),
                 op: FilterOp::Eq,
                 value: String::new(),
             }))
@@ -153,7 +201,7 @@ mod test {
 
         for (input, expected_op, inverted) in cases {
             let base = FilterExpr::TagPredicate {
-                tag: "artist".into(),
+                tag: Some(TagType::Artist),
                 op: expected_op,
                 value: if expected_op == FilterOp::Regex {
                     "^A.*".into()

@@ -10,7 +10,7 @@ use num_traits::Signed as _;
 use crate::{
     protocol::{
         ack::{CommandError, ErrorKind},
-        filters::{FilterExpr, FilterOp},
+        filters::{FilterExpr, FilterOp, TagType},
     },
     session::IdleSubsystem,
 };
@@ -257,7 +257,7 @@ pub fn parse_filter_args(
     Ok(FilterExpr::And(filters).normalize())
 }
 
-pub fn parse_filter_sort(params: &mut Vec<&mut str>) -> Result<Option<String>, CommandError> {
+pub fn parse_filter_sort(params: &mut Vec<&mut str>) -> Result<Option<TagType>, CommandError> {
     if params.len() < 2 {
         return Ok(None);
     }
@@ -265,14 +265,14 @@ pub fn parse_filter_sort(params: &mut Vec<&mut str>) -> Result<Option<String>, C
     let window_idx = params.len() - 2;
     let res = match (&*params[window_idx], &*params[window_idx + 1]) {
         ("sort", sort_tag) => {
-            if sort_tag.is_empty() {
-                Err(CommandError {
+            let Ok(sort_tag) = TagType::from_str(sort_tag) else {
+                return Err(CommandError {
                     kind: ErrorKind::Arg,
                     message: "Unknown sort tag".into(),
-                })
-            } else {
-                Ok(sort_tag.into())
-            }
+                });
+            };
+
+            Ok(sort_tag)
         }
         _ => return Ok(None),
     };
@@ -555,12 +555,15 @@ pub enum ProtocolFeature {
 }
 
 impl FromStr for ProtocolFeature {
-    type Err = ();
+    type Err = CommandError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s {
             "hide_playlists_in_root" => Ok(Self::HidePlaylistsInRoot),
-            _ => Err(()),
+            _ => Err(CommandError {
+                kind: ErrorKind::Arg,
+                message: "Unknown protocol feature".into(),
+            }),
         }
     }
 }
@@ -570,5 +573,99 @@ impl Display for ProtocolFeature {
         match self {
             Self::HidePlaylistsInRoot => f.write_str("hide_playlists_in_root"),
         }
+    }
+}
+
+impl FromStr for TagType {
+    type Err = CommandError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s.to_ascii_lowercase().as_str() {
+            "artist" => Ok(Self::Artist),
+            "artistsort" => Ok(Self::ArtistSort),
+            "album" => Ok(Self::Album),
+            "albumsort" => Ok(Self::AlbumSort),
+            "albumartist" => Ok(Self::AlbumArtist),
+            "albumartistsort" => Ok(Self::AlbumArtistSort),
+            "title" => Ok(Self::Title),
+            "titlesort" => Ok(Self::TitleSort),
+            "track" => Ok(Self::Track),
+            "name" => Ok(Self::Name),
+            "genre" => Ok(Self::Genre),
+            "mood" => Ok(Self::Mood),
+            "date" => Ok(Self::Date),
+            "originaldate" => Ok(Self::OriginalDate),
+            "composer" => Ok(Self::Composer),
+            "composersort" => Ok(Self::ComposerSort),
+            "performer" => Ok(Self::Performer),
+            "conductor" => Ok(Self::Conductor),
+            "work" => Ok(Self::Work),
+            "ensemble" => Ok(Self::Ensemble),
+            "movement" => Ok(Self::Movement),
+            "movementnumber" => Ok(Self::MovementNumber),
+            "showmovement" => Ok(Self::ShowMovement),
+            "location" => Ok(Self::Location),
+            "grouping" => Ok(Self::Grouping),
+            "comment" => Ok(Self::Comment),
+            "disc" => Ok(Self::Disc),
+            "discsubtitle" => Ok(Self::DiscSubtitle),
+            "label" => Ok(Self::Label),
+            "releasetype" => Ok(Self::ReleaseType),
+            "musicbrainz_artistid" => Ok(Self::MusicBrainzArtistId),
+            "musicbrainz_albumid" => Ok(Self::MusicBrainzAlbumId),
+            "musicbrainz_albumartistid" => Ok(Self::MusicBrainzAlbumArtistId),
+            "musicbrainz_trackid" => Ok(Self::MusicBrainzTrackId),
+            "musicbrainz_releasegroupid" => Ok(Self::MusicBrainzReleaseGroupId),
+            "musicbrainz_releasetrackid" => Ok(Self::MusicBrainzReleaseTrackId),
+            "musicbrainz_workid" => Ok(Self::MusicBrainzWorkId),
+            _ => Err(CommandError {
+                kind: ErrorKind::Arg,
+                message: "Unknown tag type".into(),
+            }),
+        }
+    }
+}
+
+impl Display for TagType {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Artist => "Artist",
+            Self::ArtistSort => "ArtistSort",
+            Self::Album => "Album",
+            Self::AlbumSort => "AlbumSort",
+            Self::AlbumArtist => "AlbumArtist",
+            Self::AlbumArtistSort => "AlbumArtistSort",
+            Self::Title => "Title",
+            Self::TitleSort => "TitleSort",
+            Self::Track => "Track",
+            Self::Name => "Name",
+            Self::Genre => "Genre",
+            Self::Mood => "Mood",
+            Self::Date => "Date",
+            Self::OriginalDate => "OriginalDate",
+            Self::Composer => "Composer",
+            Self::ComposerSort => "ComposerSort",
+            Self::Performer => "Performer",
+            Self::Conductor => "Conductor",
+            Self::Work => "Work",
+            Self::Ensemble => "Ensemble",
+            Self::Movement => "Movement",
+            Self::MovementNumber => "MovementNumber",
+            Self::ShowMovement => "ShowMovement",
+            Self::Location => "Location",
+            Self::Grouping => "Grouping",
+            Self::Comment => "Comment",
+            Self::Disc => "Disc",
+            Self::DiscSubtitle => "DiscSubtitle",
+            Self::Label => "Label",
+            Self::ReleaseType => "ReleaseType",
+            Self::MusicBrainzArtistId => "MUSICBRAINZ_ARTISTID",
+            Self::MusicBrainzAlbumId => "MUSICBRAINZ_ALBUMID",
+            Self::MusicBrainzAlbumArtistId => "MUSICBRAINZ_ALBUMARTISTID",
+            Self::MusicBrainzTrackId => "MUSICBRAINZ_TRACKID",
+            Self::MusicBrainzReleaseGroupId => "MUSICBRAINZ_RELEASEGROUPID",
+            Self::MusicBrainzReleaseTrackId => "MUSICBRAINZ_RELEASETRACKID",
+            Self::MusicBrainzWorkId => "MUSICBRAINZ_WORKID",
+        })
     }
 }
