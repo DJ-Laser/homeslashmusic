@@ -1,12 +1,20 @@
 use std::str::FromStr as _;
 
+use hsm_ipc::{InsertItem, InsertPosition, client::BatchRequestBuilder, requests};
+use log::warn;
+
 use crate::{
     protocol::{
         ack::CommandError,
-        args::{SongRange, parse_filter_args, parse_filter_window, parse_unsigned_int},
+        args::{
+            SongRange, parse_filter_args, parse_filter_window, parse_insert_position,
+            parse_unsigned_int,
+        },
         commands::{CommandContext, CommandDispatchError},
         filters::FilterOp,
+        virtual_path::VirtualPath,
     },
+    session::NonFatalSessionError,
     transport::SessionBuilder,
 };
 
@@ -55,14 +63,47 @@ pub async fn load(
     mut ctx: CommandContext<'_, impl SessionBuilder>,
 ) -> Result<(), CommandDispatchError> {
     let params = ctx.args.params(1..=3)?;
-    if let Some(range) = params.get(1) {
-        let _ = SongRange::from_str(range)?;
-    }
-    if let Some(pos) = params.get(2) {
-        let _ = parse_unsigned_int(pos.trim_start_matches(['+', '-']))?;
+    let playlist = match VirtualPath::from_str(params[0]) {
+        Ok(VirtualPath::Playlist(playlist_id)) => InsertItem::Playlist(playlist_id),
+        _ => return Err(CommandError::no_such_playlist().into()),
+    };
+
+    if let Some(songs) = params.get(1) {
+        let songs = SongRange::from_str(songs)?;
+        if !songs.is_all() {
+            warn!("MPD client attempted to partially load a playlist");
+        }
     }
 
-    Err(CommandError::no_such_playlist().into())
+    let insert_position = if let Some(position) = params.get(2) {
+        let mut batch = BatchRequestBuilder::new();
+        let queue = batch.push(requests::GetQueuedTrackIds);
+        let current_track = batch.push(requests::GetCurrentQueuedTrackId);
+
+        let mut res = ctx.session.send(batch.parallel()).await?;
+        let queue = res.take(queue)?;
+        let current_track = res.take(current_track)?;
+
+        parse_insert_position(position, &queue, current_track, None)?
+    } else {
+        InsertPosition::End
+    };
+
+    match ctx
+        .session
+        .send(requests::LoadTracks(playlist, insert_position))
+        .await
+    {
+        Ok(_) => (),
+        Err(error) => match error.kind() {
+            Some(NonFatalSessionError::NotFound) => {
+                return Err(CommandError::no_such_playlist().into());
+            }
+            _ => return Err(error.into()),
+        },
+    }
+
+    Ok(())
 }
 
 pub async fn playlistadd(

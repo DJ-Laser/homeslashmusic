@@ -1,8 +1,7 @@
 use std::{io::Write as _, str::FromStr as _};
 
 use hsm_ipc::{
-    InsertItem, InsertItemFilterKey, InsertPosition, QueuedTrackId, Request, SearchPage,
-    SearchQuery, SingleRequest, SongOrTrackFilterKey, client::BatchRequestBuilder, requests,
+    InsertItem, InsertPosition, QueuedTrackId, Request, client::BatchRequestBuilder, requests,
 };
 
 use crate::{
@@ -15,63 +14,58 @@ use crate::{
         commands::{CommandContext, CommandDispatchError},
         filters::FilterOp,
         resposnes::{write_queue_track, write_queue_track_file},
+        virtual_path::VirtualPath,
     },
+    session::NonFatalSessionError,
     transport::SessionBuilder,
 };
 
-async fn add_impl<Q, R, F>(
+async fn add_impl(
     ctx: &mut CommandContext<'_, impl SessionBuilder>,
-    map_query: F,
-    provider_filter: Q::FilterKey,
-    not_found_error: impl FnOnce() -> CommandError,
-) -> Result<Vec<QueuedTrackId>, CommandDispatchError>
-where
-    Q: SearchQuery<Output: Into<InsertItem>>,
-    R: SingleRequest,
-    R: Request<Response = SearchPage<Q::Output>>,
-    F: FnOnce(Q) -> R,
-{
+    not_found_error: impl Fn() -> CommandError,
+    allow_directories: bool,
+) -> Result<Vec<QueuedTrackId>, CommandDispatchError> {
     let params = ctx.args.params(1..=2)?;
-    let search_request = |path: &str| {
-        map_query(
-            Q::new(path.into())
-                .with_filter(provider_filter, String::new())
-                .with_limit(Some(1)),
-        )
-    };
-
-    let (position, insert_item) = match params.as_slice() {
-        [path, position] => {
-            let mut batch = BatchRequestBuilder::new();
-            let queue = batch.push(requests::GetQueuedTrackIds);
-            let current_track = batch.push(requests::GetCurrentQueuedTrackId);
-            let search = batch.push(search_request(path));
-
-            let mut res = ctx.session.send(batch.parallel()).await?;
-            let queue = res.take(queue)?;
-            let current_track = res.take(current_track)?;
-
-            let position = parse_insert_position(position, &queue, current_track, None)?;
-            let mut search = res.take(search)?;
-
-            (position, search.items.pop().map(Into::into))
-        }
-        [path] => {
-            let mut search = ctx.session.send(search_request(path)).await?;
-
-            (InsertPosition::End, search.items.pop().map(Into::into))
-        }
-        [..] => unreachable!(),
-    };
-
-    let Some(insert_item) = insert_item else {
+    let Some(path) = params.first() else {
         return Err(not_found_error().into());
+    };
+
+    let insert_item = match VirtualPath::from_str(path).map_err(|()| not_found_error())? {
+        VirtualPath::Song(song_id) => InsertItem::Song(song_id),
+        VirtualPath::Track(track_id)
+        | VirtualPath::AlbumTrack(_, track_id)
+        | VirtualPath::TrackGroupTrack(_, track_id) => InsertItem::Track(track_id),
+
+        VirtualPath::Album(album_id) if allow_directories => InsertItem::Album(album_id),
+        VirtualPath::TrackGroup(track_group_id) if allow_directories => {
+            InsertItem::TrackGroup(track_group_id)
+        }
+
+        _ => return Err(not_found_error().into()),
+    };
+
+    let insert_position = if let Some(position) = params.get(1) {
+        let mut batch = BatchRequestBuilder::new();
+        let queue = batch.push(requests::GetQueuedTrackIds);
+        let current_track = batch.push(requests::GetCurrentQueuedTrackId);
+
+        let mut res = ctx.session.send(batch.parallel()).await?;
+        let queue = res.take(queue)?;
+        let current_track = res.take(current_track)?;
+
+        parse_insert_position(position, &queue, current_track, None)?
+    } else {
+        InsertPosition::End
     };
 
     let track_ids = ctx
         .session
-        .send(requests::LoadTracks(insert_item, position))
-        .await?;
+        .send(requests::LoadTracks(insert_item, insert_position))
+        .await
+        .map_err(|error| match error.kind() {
+            Some(NonFatalSessionError::NotFound) => CommandDispatchError::from(not_found_error()),
+            _ => error.into(),
+        })?;
 
     Ok(track_ids)
 }
@@ -79,13 +73,7 @@ where
 pub async fn add(
     mut ctx: CommandContext<'_, impl SessionBuilder>,
 ) -> Result<(), CommandDispatchError> {
-    add_impl(
-        &mut ctx,
-        requests::SearchInsertItems,
-        InsertItemFilterKey::Provider,
-        CommandError::no_such_directory,
-    )
-    .await?;
+    add_impl(&mut ctx, CommandError::no_such_directory, true).await?;
 
     Ok(())
 }
@@ -93,13 +81,7 @@ pub async fn add(
 pub async fn addid(
     mut ctx: CommandContext<'_, impl SessionBuilder>,
 ) -> Result<(), CommandDispatchError> {
-    let ids = add_impl(
-        &mut ctx,
-        requests::SearchSongsOrTracks,
-        SongOrTrackFilterKey::Provider,
-        CommandError::no_such_song,
-    )
-    .await?;
+    let ids = add_impl(&mut ctx, CommandError::no_such_song, false).await?;
 
     let Some(first_id) = ids.first() else {
         return Err(CommandError::no_such_song().into());

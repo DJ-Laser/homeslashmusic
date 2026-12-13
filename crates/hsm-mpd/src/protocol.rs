@@ -4,6 +4,7 @@ mod commands;
 mod filters;
 mod resposnes;
 mod tokenizer;
+mod virtual_path;
 
 use std::{fmt::Write as _, io};
 

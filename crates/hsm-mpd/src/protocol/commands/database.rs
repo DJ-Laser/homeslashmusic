@@ -5,33 +5,42 @@ use hsm_ipc::{client::BatchRequestBuilder, requests};
 use crate::{
     protocol::{
         TagType,
-        ack::CommandError,
+        ack::{CommandError, ErrorKind},
         args::{
             parse_filter_args, parse_filter_group, parse_filter_position, parse_filter_sort,
             parse_filter_window, parse_unsigned_int,
         },
         commands::{CommandContext, CommandDispatchError},
         filters::FilterOp,
+        virtual_path::VirtualPath,
     },
     transport::SessionBuilder,
 };
 
+async fn cover_art_impl(
+    ctx: &mut CommandContext<'_, impl SessionBuilder>,
+    not_found_error: impl FnOnce() -> CommandError,
+) -> Result<(), CommandDispatchError> {
+    let [uri, offset] = ctx.args.fixed_params()?;
+    let _ = VirtualPath::from_str(uri).map_err(|()| not_found_error())?;
+    let _ = parse_unsigned_int(offset)?;
+
+    Ok(())
+}
+
 pub async fn albumart(
     mut ctx: CommandContext<'_, impl SessionBuilder>,
 ) -> Result<(), CommandDispatchError> {
-    let [_uri, offset] = ctx.args.fixed_params()?;
-    let _ = parse_unsigned_int(offset)?;
-
-    Err(CommandError::no_such_song().into())
+    cover_art_impl(&mut ctx, || {
+        CommandError::new(ErrorKind::NoExist, "No file exists")
+    })
+    .await
 }
 
 pub async fn readpicture(
     mut ctx: CommandContext<'_, impl SessionBuilder>,
 ) -> Result<(), CommandDispatchError> {
-    let [_uri, offset] = ctx.args.fixed_params()?;
-    let _ = parse_unsigned_int(offset)?;
-
-    Err(CommandError::no_such_song().into())
+    cover_art_impl(&mut ctx, CommandError::no_such_song).await
 }
 
 pub async fn readcomments(
@@ -212,44 +221,43 @@ pub async fn list(
     Ok(())
 }
 
+async fn list_all_impl(
+    ctx: &mut CommandContext<'_, impl SessionBuilder>,
+    emit_metadata: bool,
+) -> Result<(), CommandDispatchError> {
+    let params = ctx.args.params(0..=1)?;
+    let _ = emit_metadata;
+
+    let _path = match params.first().map(|s| s.trim_matches('/')) {
+        None | Some("") => VirtualPath::Root,
+        Some(uri) => VirtualPath::from_str(uri).map_err(|()| CommandError::no_such_directory())?,
+    };
+
+    Ok(())
+}
+
 pub async fn listall(
     mut ctx: CommandContext<'_, impl SessionBuilder>,
 ) -> Result<(), CommandDispatchError> {
-    let params = ctx.args.params(0..=1)?;
-    match params.first().map(|s| s.trim_matches('/')) {
-        None | Some("") => Ok(()),
-        Some(_) => Err(CommandError::no_such_directory().into()),
-    }
+    list_all_impl(&mut ctx, false).await
 }
 
 pub async fn listallinfo(
     mut ctx: CommandContext<'_, impl SessionBuilder>,
 ) -> Result<(), CommandDispatchError> {
-    let params = ctx.args.params(0..=1)?;
-    match params.first().map(|s| s.trim_matches('/')) {
-        None | Some("") => Ok(()),
-        Some(_) => Err(CommandError::no_such_directory().into()),
-    }
+    list_all_impl(&mut ctx, true).await
 }
 
 pub async fn listfiles(
     mut ctx: CommandContext<'_, impl SessionBuilder>,
 ) -> Result<(), CommandDispatchError> {
-    let params = ctx.args.params(0..=1)?;
-    match params.first().map(|s| s.trim_matches('/')) {
-        None | Some("") => Ok(()),
-        Some(_) => Err(CommandError::no_such_directory().into()),
-    }
+    list_all_impl(&mut ctx, false).await
 }
 
 pub async fn lsinfo(
     mut ctx: CommandContext<'_, impl SessionBuilder>,
 ) -> Result<(), CommandDispatchError> {
-    let params = ctx.args.params(0..=1)?;
-    match params.first().map(|s| s.trim_matches('/')) {
-        None | Some("") => Ok(()),
-        Some(_) => Err(CommandError::no_such_directory().into()),
-    }
+    list_all_impl(&mut ctx, true).await
 }
 
 async fn update_impl(
@@ -257,7 +265,9 @@ async fn update_impl(
 ) -> Result<(), CommandDispatchError> {
     let _params = ctx.args.params(0..=1)?;
 
-    writeln!(ctx.writer, "updating_db: 1")?;
+    let job_id = ctx.session.send(requests::UpdateDatabase).await?;
+
+    writeln!(ctx.writer, "updating_db: {job_id}")?;
 
     Ok(())
 }
