@@ -465,41 +465,6 @@ impl TrackList {
         }
     }
 
-    fn resolve_move_insert_index(
-        position: InsertPosition,
-        original_ids: &[QueuedTrackId],
-        current_id: QueuedTrackId,
-        moving_set: &HashSet<QueuedTrackId>,
-    ) -> usize {
-        let anchor_idx = match position {
-            InsertPosition::Start => 0,
-            InsertPosition::Before(anchor_id) => original_ids
-                .iter()
-                .position(|&id| id == anchor_id)
-                .unwrap_or(0),
-            InsertPosition::After(anchor_id) => original_ids
-                .iter()
-                .position(|&id| id == anchor_id)
-                .map_or(original_ids.len(), |i| i + 1),
-            InsertPosition::BeforeCurrent => original_ids
-                .iter()
-                .position(|&id| id == current_id)
-                .unwrap_or(0),
-            InsertPosition::AfterCurrent => original_ids
-                .iter()
-                .position(|&id| id == current_id)
-                .map_or(original_ids.len(), |i| i + 1),
-            InsertPosition::End => original_ids.len(),
-        };
-
-        let removed_before = original_ids[..anchor_idx]
-            .iter()
-            .filter(|id| moving_set.contains(id))
-            .count();
-
-        anchor_idx - removed_before
-    }
-
     fn move_impl<T>(
         insert_index: usize,
         items: &mut Vec<T>,
@@ -579,12 +544,35 @@ impl TrackList {
             });
         }
 
-        let insert_index = Self::resolve_move_insert_index(
-            position,
-            &old_shuffled_track_ids,
-            old_current_id,
-            &moving_set,
-        );
+        let insert_index = {
+            let anchor_idx = match position {
+                InsertPosition::Start => 0,
+                InsertPosition::Before(anchor_id) => old_shuffled_track_ids
+                    .iter()
+                    .position(|&id| id == anchor_id)
+                    .unwrap_or(0),
+                InsertPosition::After(anchor_id) => old_shuffled_track_ids
+                    .iter()
+                    .position(|&id| id == anchor_id)
+                    .map_or(old_shuffled_track_ids.len(), |i| i + 1),
+                InsertPosition::BeforeCurrent => old_shuffled_track_ids
+                    .iter()
+                    .position(|&id| id == old_current_id)
+                    .unwrap_or(0),
+                InsertPosition::AfterCurrent => old_shuffled_track_ids
+                    .iter()
+                    .position(|&id| id == old_current_id)
+                    .map_or(old_shuffled_track_ids.len(), |i| i + 1),
+                InsertPosition::End => old_shuffled_track_ids.len(),
+            };
+
+            let removed_before = old_shuffled_track_ids[..anchor_idx]
+                .iter()
+                .filter(|id| moving_set.contains(id))
+                .count();
+
+            anchor_idx - removed_before
+        };
 
         if self.shuffle_enabled() {
             Self::move_impl(

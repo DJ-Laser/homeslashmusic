@@ -328,7 +328,7 @@ async fn playlist_search_impl(
 
     let _window = parse_filter_window(&mut params)?;
     let _sort = parse_filter_sort(&mut params)?;
-    let _filter = parse_filter_args(&params, default_filter_op)?;
+    let _filter = parse_filter_args(&mut params, default_filter_op)?;
 
     // Intentional no-op until filter evaluation is implemented
     Ok(())

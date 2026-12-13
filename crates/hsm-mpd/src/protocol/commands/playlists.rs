@@ -30,7 +30,7 @@ pub async fn listplaylist(
     mut ctx: CommandContext<'_, impl SessionBuilder>,
 ) -> Result<(), CommandDispatchError> {
     let params = ctx.args.params(1..=2)?;
-    if let Some(&range) = params.get(1) {
+    if let Some(range) = params.get(1) {
         let _ = SongRange::from_str(range)?;
     }
 
@@ -41,7 +41,7 @@ pub async fn listplaylistinfo(
     mut ctx: CommandContext<'_, impl SessionBuilder>,
 ) -> Result<(), CommandDispatchError> {
     let params = ctx.args.params(1..=2)?;
-    if let Some(&range) = params.get(1) {
+    if let Some(range) = params.get(1) {
         let _ = SongRange::from_str(range)?;
     }
 
@@ -54,7 +54,7 @@ pub async fn searchplaylist(
     let mut params = ctx.args.params(2..)?;
     let _name = params.remove(0);
     let _window = parse_filter_window(&mut params)?;
-    let _filter = parse_filter_args(&params, FilterOp::Contains)?;
+    let _filter = parse_filter_args(&mut params, FilterOp::Contains)?;
 
     Err(no_such_playlist())
 }
@@ -71,10 +71,10 @@ pub async fn load(
     mut ctx: CommandContext<'_, impl SessionBuilder>,
 ) -> Result<(), CommandDispatchError> {
     let params = ctx.args.params(1..=3)?;
-    if let Some(&range) = params.get(1) {
+    if let Some(range) = params.get(1) {
         let _ = SongRange::from_str(range)?;
     }
-    if let Some(&pos) = params.get(2) {
+    if let Some(pos) = params.get(2) {
         let _ = parse_unsigned_int(pos.trim_start_matches(['+', '-']))?;
     }
 
@@ -85,7 +85,7 @@ pub async fn playlistadd(
     mut ctx: CommandContext<'_, impl SessionBuilder>,
 ) -> Result<(), CommandDispatchError> {
     let params = ctx.args.params(2..=3)?;
-    if let Some(&pos) = params.get(2) {
+    if let Some(pos) = params.get(2) {
         let _ = parse_unsigned_int(pos)?;
     }
 
@@ -147,8 +147,8 @@ pub async fn save(
     mut ctx: CommandContext<'_, impl SessionBuilder>,
 ) -> Result<(), CommandDispatchError> {
     let params = ctx.args.params(1..=2)?;
-    if let Some(&mode) = params.get(1)
-        && !matches!(mode, "create" | "append" | "replace")
+    if let Some(mode) = params.get(1)
+        && !matches!(&**mode, "create" | "append" | "replace")
     {
         return Err(CommandError {
             kind: ErrorKind::Arg,

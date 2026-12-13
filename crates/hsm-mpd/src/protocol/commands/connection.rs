@@ -75,8 +75,8 @@ pub async fn tagtypes(
 ) -> Result<(), CommandDispatchError> {
     let params = ctx.args.params(0..)?;
 
-    match params.as_slice() {
-        [] | ["available"] => {
+    match params.first().map(|s| &**s) {
+        None | Some("available") => {
             for tag in [
                 "Artist",
                 "ArtistSort",
@@ -108,8 +108,10 @@ pub async fn tagtypes(
                 writeln!(ctx.writer, "tagtype: {tag}")?;
             }
         }
-        ["clear" | "all"] => {}
-        ["disable" | "enable" | "reset", names @ ..] => {
+        Some("clear" | "all") => {}
+        Some("disable" | "enable" | "reset") => {
+            let names = &params[1..];
+
             if names.is_empty() {
                 return Err(CommandError {
                     kind: ErrorKind::Arg,
@@ -135,24 +137,26 @@ pub async fn protocol(
 ) -> Result<(), CommandDispatchError> {
     let params = ctx.args.params(0..)?;
 
-    match params.as_slice() {
-        [] => {
+    match params.first().map(|s| &**s) {
+        None => {
             for feature in ctx.session.protocol_features() {
                 writeln!(ctx.writer, "feature: {feature}")?;
             }
         }
-        ["available"] => {
+        Some("available") => {
             for feature in ProtocolFeature::all() {
                 writeln!(ctx.writer, "feature: {feature}")?;
             }
         }
-        ["clear"] => {
+        Some("clear") => {
             *ctx.session.protocol_features_mut() = ProtocolFeature::empty();
         }
-        ["all"] => {
+        Some("all") => {
             *ctx.session.protocol_features_mut() = ProtocolFeature::all();
         }
-        ["enable", features @ ..] => {
+        Some("enable") => {
+            let features = &params[1..];
+
             if features.is_empty() {
                 return Err(CommandError {
                     kind: ErrorKind::Arg,
@@ -173,7 +177,9 @@ pub async fn protocol(
 
             *ctx.session.protocol_features_mut() |= parsed;
         }
-        ["disable", features @ ..] => {
+        Some("disable") => {
+            let features = &params[1..];
+
             if features.is_empty() {
                 return Err(CommandError {
                     kind: ErrorKind::Arg,
@@ -211,12 +217,14 @@ pub async fn stringnormalization(
 ) -> Result<(), CommandDispatchError> {
     let params = ctx.args.params(0..)?;
 
-    match params.as_slice() {
-        [] | ["available"] => {
+    match params.first().map(|s| &**s) {
+        None | Some("available") => {
             writeln!(ctx.writer, "option: strip_diacritics")?;
         }
-        ["clear" | "all"] => {}
-        ["disable" | "enable", options @ ..] => {
+        Some("clear" | "all") => {}
+        Some("disable" | "enable") => {
+            let options = &params[1..];
+
             if options.is_empty() {
                 return Err(CommandError {
                     kind: ErrorKind::Arg,

@@ -5,6 +5,55 @@ use std::{
 
 use crate::protocol::ack::{CommandError, ErrorKind};
 
+pub fn escape_quoted(s: &mut str, single: bool) -> (Option<&mut str>, &mut str) {
+    let delim = if single { b'\'' } else { b'"' };
+
+    // SAFETY: '\\', '\'', and '"' are 1-byte ASCII characters.
+    // In UTF-8, ASCII characters cannot be part of a multi-byte sequence.
+    // Shifting bytes after removing '\' preserves valid UTF-8 boundaries.
+    let bytes = unsafe { s.as_bytes_mut() };
+
+    let mut read = 1;
+    let mut write = 0;
+
+    let premature_end = loop {
+        if read == bytes.len() {
+            break true;
+        }
+
+        let byte = bytes[read];
+
+        if byte == b'\\' {
+            // Skip the backslash and escape the next character
+            read += 1;
+            if read == bytes.len() {
+                break true;
+            }
+        } else if byte == delim {
+            // Consume the closing quote but don't write it
+            read += 1;
+            break false;
+        }
+
+        // `write` will always be less than or equal to `read`
+        let byte = bytes[read];
+        bytes[write] = byte;
+        read += 1;
+        write += 1;
+    };
+
+    let input = str::from_utf8_mut(bytes).expect("Utf8 is handled properly");
+
+    let (string, rest) = input.split_at_mut(write);
+    let (_, rest) = rest.split_at_mut(read - write);
+
+    if premature_end {
+        (None, rest)
+    } else {
+        (Some(string), rest)
+    }
+}
+
 pub trait ParamsCount {
     fn capacity_estimate(&self) -> usize;
     fn min_count(&self) -> usize;
@@ -48,7 +97,7 @@ impl<'a> Tokenizer<'a> {
         Self { input }
     }
 
-    pub fn command_name(&mut self) -> Result<&'a str, CommandError> {
+    pub fn command_name(&mut self) -> Result<&'a mut str, CommandError> {
         let command_name = self.next_word()?;
         let Some(command_name) = command_name else {
             return Err(CommandError {
@@ -60,7 +109,7 @@ impl<'a> Tokenizer<'a> {
         Ok(command_name)
     }
 
-    pub fn next_param(&mut self) -> Result<Option<&'a str>, CommandError> {
+    pub fn next_param(&mut self) -> Result<Option<&'a mut str>, CommandError> {
         if let Some('"') = self.peek() {
             self.next_quoted()
         } else {
@@ -72,7 +121,7 @@ impl<'a> Tokenizer<'a> {
         clippy::needless_pass_by_value,
         reason = "Borrowing ranges is unnecessary clutter"
     )]
-    pub fn params(&mut self, num_args: impl ParamsCount) -> Result<Vec<&'a str>, CommandError> {
+    pub fn params(&mut self, num_args: impl ParamsCount) -> Result<Vec<&'a mut str>, CommandError> {
         let mut params = Vec::with_capacity(num_args.capacity_estimate());
 
         while let Some(param) = self.next_param()? {
@@ -96,8 +145,8 @@ impl<'a> Tokenizer<'a> {
         Ok(params)
     }
 
-    pub fn fixed_params<const N: usize>(&mut self) -> Result<[&'a str; N], CommandError> {
-        let mut params = [""; N];
+    pub fn fixed_params<const N: usize>(&mut self) -> Result<[&'a mut str; N], CommandError> {
+        let mut params: [&mut str; N] = std::array::from_fn(|_| Default::default());
 
         for param_slot in &mut params {
             let Some(param) = self.next_param()? else {
@@ -131,7 +180,7 @@ impl<'a> Tokenizer<'a> {
         self.input = &mut s[start..];
     }
 
-    fn next_word(&mut self) -> Result<Option<&'a str>, CommandError> {
+    fn next_word(&mut self) -> Result<Option<&'a mut str>, CommandError> {
         let Some(c) = self.peek() else {
             return Ok(None);
         };
@@ -169,7 +218,7 @@ impl<'a> Tokenizer<'a> {
         Ok(Some(word))
     }
 
-    fn next_quoted(&mut self) -> Result<Option<&'a str>, CommandError> {
+    fn next_quoted(&mut self) -> Result<Option<&'a mut str>, CommandError> {
         let Some(c) = self.peek() else {
             return Ok(None);
         };
@@ -181,77 +230,31 @@ impl<'a> Tokenizer<'a> {
             });
         }
 
-        let string = {
-            // SAFETY: '\\', and '"' are 1-byte ASCII characters.
-            // In UTF-8, ASCII characters cannot be part of a multi-byte sequence.
-            // Shifting bytes after removing 0x5C preserves valid UTF-8 boundaries.
-            let bytes = unsafe { mem::take(&mut self.input).as_bytes_mut() };
+        let (string, rest) = escape_quoted(mem::take(&mut self.input), false);
+        self.input = rest;
 
-            let mut read = 1;
-            let mut write = 0;
-
-            let reached_end = loop {
-                if read == bytes.len() {
-                    break true;
-                }
-
-                let byte = bytes[read];
-
-                if byte == b'\\' {
-                    // Skip the backslash and escape the next character
-                    read += 1;
-                    if read == bytes.len() {
-                        break true;
-                    }
-                } else if byte == b'"' {
-                    // Consume the closing quote but don't write it
-                    read += 1;
-                    break false;
-                }
-
-                // `write` will always be less than or equal to `read`
-                let byte = bytes[read];
-                bytes[write] = byte;
-                read += 1;
-                write += 1;
-            };
-
-            #[expect(
-                clippy::unwrap_in_result,
-                reason = "Because Utf-8 is handled properly, this should never panic"
-            )]
-            let input = str::from_utf8_mut(bytes).expect("Utf8 is handled properly");
-
-            let (string, rest) = input.split_at_mut(write);
-            let (_, rest) = rest.split_at_mut(read - write);
-
-            self.input = rest;
-
-            if reached_end {
-                return Err(CommandError {
-                    kind: ErrorKind::Arg,
-                    message: "Missing closing '\"'".into(),
-                });
-            }
-
-            if let Some(c) = self.peek()
-                && !c.is_ascii_whitespace()
-            {
-                return Err(CommandError {
-                    kind: ErrorKind::Arg,
-                    message: "Space expected after closing '\"'".into(),
-                });
-            }
-
-            string
+        let Some(string) = string else {
+            return Err(CommandError {
+                kind: ErrorKind::Arg,
+                message: "Missing closing '\"'".into(),
+            });
         };
+
+        if let Some(c) = self.peek()
+            && !c.is_ascii_whitespace()
+        {
+            return Err(CommandError {
+                kind: ErrorKind::Arg,
+                message: "Space expected after closing '\"'".into(),
+            });
+        }
 
         self.trim_start();
 
         Ok(Some(string))
     }
 
-    fn next_unquoted(&mut self) -> Result<Option<&'a str>, CommandError> {
+    fn next_unquoted(&mut self) -> Result<Option<&'a mut str>, CommandError> {
         fn is_valid_unquoted_char(c: char) -> bool {
             c != '"' && c != '\''
         }

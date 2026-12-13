@@ -1,79 +1,54 @@
-use crate::protocol::ack::CommandError;
+use crate::protocol::{ack::CommandError, filters::parser::FilterParser};
 
+mod parser;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum FilterOp {
-    Eq,         // ==
-    NotEq,      // !=
-    Contains,   // contains
-    StartsWith, // starts_with
-    Regex,      // =~
-    NotRegex,   // !~
-}
-
-impl FilterOp {
-    fn inverse(self) -> Option<Self> {
-        match self {
-            Self::Eq => Some(Self::NotEq),
-            Self::NotEq => Some(Self::Eq),
-            Self::Regex => Some(Self::NotRegex),
-            Self::NotRegex => Some(Self::Regex),
-            _ => None,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub enum FilterTarget {
-    Tag(String), // Artist, Album, Title, Genre, Date, Track, etc. (case-insensitive)
-    Any,         // any
-    File,        // file
-    Base,        // base
-
-    // No-op tags that are still valid mpd filter targets
-    ModifiedSince,
-    AddedSince,
-    AudioFormat,
-    Prio,
+    Eq,
+    Contains,
+    StartsWith,
+    Regex,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum FilterExpr {
-    Predicate {
-        target: FilterTarget,
+    TagPredicate {
+        tag: String,
         op: FilterOp,
         value: String,
     },
+
+    FileEq(String),
+    Base(String),
+    ModifiedSince(String),
+    AddedSince(String),
+    AudioFormat(String),
+    AudioFormatMask(String),
+    PriorityGrEq(u32),
+
     And(Vec<FilterExpr>),
     Not(Box<FilterExpr>),
 }
 
 impl FilterExpr {
-    pub fn from_expression(s: &str) -> Result<Self, CommandError> {
-        todo!()
+    pub fn from_expression(s: &mut str) -> Result<Self, CommandError> {
+        FilterParser::parse(s)
     }
 
     pub fn from_tag_value(tag: &str, value: &str, op: FilterOp) -> Result<Self, CommandError> {
-        todo!()
+        FilterParser::parse_tag_value(tag, value, op)
     }
 
     pub fn normalize(self) -> Self {
         match self {
-            Self::Predicate { target, op, value } => Self::Predicate {
-                target: match target {
-                    FilterTarget::Tag(tag) => FilterTarget::Tag(tag.to_ascii_lowercase()),
-                    other => other,
-                },
+            Self::TagPredicate { tag, op, value } => Self::TagPredicate {
+                tag: tag.to_ascii_lowercase(),
                 op,
                 value,
             },
 
             FilterExpr::Not(inner) => match inner.normalize() {
                 FilterExpr::Not(double_negated) => *double_negated,
-                FilterExpr::Predicate { target, op, value } if let Some(op) = op.inverse() => {
-                    FilterExpr::Predicate { target, op, value }
-                }
-
                 other => Self::Not(Box::new(other)),
             },
 
@@ -94,6 +69,8 @@ impl FilterExpr {
                     Self::And(flat)
                 }
             }
+
+            _ => self,
         }
     }
 }

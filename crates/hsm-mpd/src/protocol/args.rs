@@ -219,7 +219,7 @@ pub fn parse_insert_position(
 }
 
 pub fn parse_filter_args(
-    mut params: &[&str],
+    mut params: &mut [&mut str],
     default_filter_op: FilterOp,
 ) -> Result<FilterExpr, CommandError> {
     if params.is_empty() {
@@ -235,7 +235,7 @@ pub fn parse_filter_args(
         if let Some('(') = params[0].chars().next() {
             filters.push(FilterExpr::from_expression(params[0])?);
 
-            params = &params[1..];
+            params = &mut params[1..];
             continue;
         }
 
@@ -251,20 +251,20 @@ pub fn parse_filter_args(
             params[1],
             default_filter_op,
         )?);
-        params = &params[2..];
+        params = &mut params[2..];
     }
 
     Ok(FilterExpr::And(filters).normalize())
 }
 
-pub fn parse_filter_sort(params: &mut Vec<&str>) -> Result<Option<String>, CommandError> {
+pub fn parse_filter_sort(params: &mut Vec<&mut str>) -> Result<Option<String>, CommandError> {
     if params.len() < 2 {
         return Ok(None);
     }
 
     let window_idx = params.len() - 2;
-    let res = match params[window_idx..] {
-        ["sort", sort_tag] => {
+    let res = match (&*params[window_idx], &*params[window_idx + 1]) {
+        ("sort", sort_tag) => {
             if sort_tag.is_empty() {
                 Err(CommandError {
                     kind: ErrorKind::Arg,
@@ -281,14 +281,14 @@ pub fn parse_filter_sort(params: &mut Vec<&str>) -> Result<Option<String>, Comma
     res.map(Some)
 }
 
-pub fn parse_filter_window(params: &mut Vec<&str>) -> Result<Option<SongRange>, CommandError> {
+pub fn parse_filter_window(params: &mut Vec<&mut str>) -> Result<Option<SongRange>, CommandError> {
     if params.len() < 2 {
         return Ok(None);
     }
 
     let window_idx = params.len() - 2;
-    let res = match params[window_idx..] {
-        ["window", range] => SongRange::from_str(range),
+    let res = match (&*params[window_idx], &*params[window_idx + 1]) {
+        ("window", range) => SongRange::from_str(range),
         _ => return Ok(None),
     };
 

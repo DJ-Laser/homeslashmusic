@@ -1,1 +1,2 @@
 allow-unwrap-types = [ "std::sync::LockResult" ]
+too-many-lines-threshold = 150
