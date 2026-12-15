@@ -2,7 +2,10 @@ use std::fmt::Display;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{ArtistCredit, MusicBrainzId, PlaylistSummary, TrackGroupSummary, search_query};
+use crate::{
+    ArtistCredit, MusicBrainzId, PlaylistSummary, ProviderFilter, StringFilter, TrackGroupSummary,
+    search_query,
+};
 
 /// The databse identifier for an `Album`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,16 +47,17 @@ search_query! {
     query: AlbumSearchQuery,
     output: AlbumSummary,
     filter_key: AlbumFilterKey {
-        TitleArtist,
-        Title,
-        Artist,
-        Genre,
-        /// If present (including ""), filters for songs that have playable tracks.
-        /// Non-empty strings filter by the associated track's provider.
-        Provider,
+        TitleArtist(StringFilter),
+        Title(StringFilter),
+        Artist(StringFilter),
+        Genre(StringFilter),
+        Provider(ProviderFilter),
     },
     sort_key: AlbumSortKey {
         Title,
         Date,
     },
+    extra_fields: {
+        exclude_singles: bool,
+    }
 }

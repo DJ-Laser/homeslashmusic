@@ -3,8 +3,8 @@ use std::fmt::Display;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AlbumId, AlbumSummary, ArtistCredit, EntitySource, PlaylistSummary, ProviderId, TrackSummary,
-    search_query,
+    AlbumId, AlbumSummary, ArtistCredit, EntitySource, PlaylistSummary, ProviderFilter, ProviderId,
+    StringFilter, TrackSummary, search_query,
 };
 
 /// The databse identifier for a `TrackGroup`.
@@ -49,14 +49,18 @@ search_query! {
     query: TrackGroupSearchQuery,
     output: TrackGroupSummary,
     filter_key: TrackGroupFilterKey {
-        TitleArtist,
-        Title,
-        Artist,
-        Album,
-        Provider,
+        TitleArtist(StringFilter),
+        Title(StringFilter),
+        Artist(StringFilter),
+        Album(StringFilter),
+        Provider(ProviderFilter),
     },
     sort_key: TrackGroupSortKey {
         Title,
         Provider,
     },
+    extra_fields: {
+        deduplicate_by_album: bool,
+        exclude_singles: bool,
+    }
 }

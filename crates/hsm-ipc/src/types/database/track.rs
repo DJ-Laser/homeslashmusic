@@ -3,8 +3,8 @@ use std::{fmt::Display, time::Duration};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    ArtistCredit, EntitySource, PlaylistSummary, ProviderId, SongId, SongSummary, TrackGroupId,
-    TrackGroupSummary, search_query,
+    ArtistCredit, EntitySource, PlaylistSummary, ProviderFilter, ProviderId, SongId, SongSummary,
+    StringFilter, TrackGroupId, TrackGroupSummary, search_query,
 };
 
 /// The databse identifier for a `Track`.
@@ -52,17 +52,19 @@ search_query! {
     query: TrackSearchQuery,
     output: TrackSummary,
     filter_key: TrackFilterKey {
-        TitleGroupArtist,
-        Title,
-        TrackGroup,
-        Artist,
-        /// If present (including ""), filters for tracks that have an associated song.
-        /// Non-empty strings filter by the associated song's title.
-        Song,
-        Provider,
+        TitleGroupArtist(StringFilter),
+        Title(StringFilter),
+        TrackGroup(StringFilter),
+        Artist(StringFilter),
+        Song(StringFilter),
+        Provider(ProviderFilter),
     },
     sort_key: TrackSortKey {
         Title,
         Provider,
     },
+    extra_fields: {
+        deduplicate_by_song: bool,
+        treat_singles_as_no_group: bool,
+    }
 }

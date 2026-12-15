@@ -1,14 +1,13 @@
 use std::time::Duration;
 
 use crate::{
-    AlbumDetails, AlbumId, AlbumOrTrackGroup, AlbumOrTrackGroupSearchQuery, AlbumSearchQuery,
-    AlbumSummary, ArtistDetails, ArtistId, ArtistSearchQuery, ArtistSummary, GeneralSearchQuery,
-    InsertItem, InsertItemSearchQuery, InsertItemSummary, InsertPosition, JobId, LoopMode,
-    PlaybackState, PlaylistDetails, PlaylistId, PlaylistSearchQuery, PlaylistSummary, ProviderId,
-    QueuedTrack, QueuedTrackId, SearchPage, SearchResult, SeekOffset, SingleMode, SongDetails,
-    SongId, SongOrTrack, SongOrTrackSearchQuery, SongSearchQuery, SongSummary, TrackDetails,
-    TrackGroupDetails, TrackGroupId, TrackGroupSearchQuery, TrackGroupSummary, TrackId,
-    TrackSearchQuery, TrackSummary, Version, define_requests,
+    AlbumDetails, AlbumId, AlbumSearchQuery, AlbumSummary, ArtistDetails, ArtistId,
+    ArtistSearchQuery, ArtistSummary, GeneralSearchQuery, InsertItem, InsertItemSearchQuery,
+    InsertItemSummary, InsertPosition, JobId, LoopMode, PlaybackState, PlaylistDetails, PlaylistId,
+    PlaylistSearchQuery, PlaylistSummary, ProviderId, QueuedTrack, QueuedTrackId, SearchPage,
+    SearchResult, SeekOffset, SingleMode, SongDetails, SongId, SongSearchQuery, SongSummary,
+    TrackDetails, TrackGroupDetails, TrackGroupId, TrackGroupSearchQuery, TrackGroupSummary,
+    TrackId, TrackSearchQuery, TrackSummary, Version, define_requests,
 };
 
 define_requests! {
@@ -97,8 +96,6 @@ define_requests! {
     GetProviders() -> Vec<ProviderId>;
 
     Search(GeneralSearchQuery) -> SearchPage<SearchResult>;
-    SearchSongsOrTracks(SongOrTrackSearchQuery) -> SearchPage<SongOrTrack>;
-    SearchAlbumsOrTrackGroups(AlbumOrTrackGroupSearchQuery) -> SearchPage<AlbumOrTrackGroup>;
     SearchInsertItems(InsertItemSearchQuery) -> SearchPage<InsertItemSummary>;
 
     SearchTracks(TrackSearchQuery) -> SearchPage<TrackSummary>;

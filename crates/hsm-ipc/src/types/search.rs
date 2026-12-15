@@ -1,11 +1,99 @@
-use std::hash::Hash;
-
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AlbumSummary, ArtistSummary, InsertItem, PlaylistSummary, SongSummary, TrackGroupSummary,
-    TrackSummary,
+    AlbumSummary, ArtistSummary, InsertItem, PlaylistSummary, ProviderId, SongSummary,
+    TrackGroupSummary, TrackSummary,
 };
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum StringFilter {
+    /// Matches if the filter key exists.
+    Exists,
+    /// Matches if the filter key does not exist.
+    NotExists,
+    /// Matches if the filter key is strictly equal.
+    EqualExact(String),
+    /// Matches if the filter key is equal when case folded and unicode normalized.
+    EqualNormalized(String),
+
+    /// Inverse of `EqualExact`.
+    NotEqualExact(String),
+    /// Inverse of `EqualNormalized`.
+    NotEqualNormalized(String),
+
+    /// Scores using a by-word fuzzy match on the filter key.
+    ContainsFuzzy(String),
+    /// Matches if the filter key is a strict substring.
+    ContainsExact(String),
+    /// Matches if the filter key is a substring when case folded and unicode normalized.
+    ContainsNormalized(String),
+
+    /// Inverse of `ContainsExact`.
+    NotContainsExact(String),
+    /// Inverse of `ContainsNormalized`.
+    NotContainsNormalized(String),
+
+    /// Matches if the filter key is a strict prefix.
+    PrefixExact(String),
+    /// Matches if the filter key is a prefix when case folded and unicode normalized.
+    PrefixNormalized(String),
+    /// Matches if the filter key is a strict suffix.
+    SuffixExact(String),
+    /// Matches if the filter key is a suffix when case folded and unicode normalized.
+    SuffixNormalized(String),
+
+    /// Inverse of `PrefixExact`.
+    NotPrefixExact(String),
+    /// Inverse of `PrefixNormalized`.
+    NotPrefixNormalized(String),
+    /// Inverse of `SuffixExact`.
+    NotSuffixExact(String),
+    /// Inverse of `SuffixNormalized`.
+    NotSuffixNormalized(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ProviderFilter {
+    /// Matches if the entity has playable tracks from any provider.
+    Exists,
+    /// Matches if the entity has no playable tracks from any provider.
+    NotExists,
+    /// Matches if the entity has playable tracks from a specific provider.
+    Exact(ProviderId),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum FilterExpr<F> {
+    Pred(F),
+    And(Vec<FilterExpr<F>>),
+    Or(Vec<FilterExpr<F>>),
+}
+
+impl<F> FilterExpr<F> {
+    pub fn empty() -> Self {
+        Self::Or(Vec::new())
+    }
+
+    pub fn and(values: impl IntoIterator<Item = FilterExpr<F>>) -> Self {
+        Self::And(values.into_iter().collect())
+    }
+
+    pub fn or(values: impl IntoIterator<Item = FilterExpr<F>>) -> Self {
+        Self::Or(values.into_iter().collect())
+    }
+}
+
+impl<F> Default for FilterExpr<F> {
+    fn default() -> Self {
+        Self::empty()
+    }
+}
+
+impl<F> From<F> for FilterExpr<F> {
+    fn from(value: F) -> Self {
+        Self::Pred(value)
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SearchPage<T> {
@@ -14,18 +102,13 @@ pub struct SearchPage<T> {
 }
 
 pub trait SearchQuery {
-    type FilterKey: Copy + Hash;
+    type FilterKey;
     type SortKey: Copy;
     type Output;
 
-    /// Creates a new search query with no filters.
-    fn empty() -> Self;
-
-    /// Creates a new search query with the default filter.
-    fn new(query: String) -> Self;
-
     #[must_use]
-    fn with_filter(self, filter: Self::FilterKey, query: String) -> Self;
+    fn new(filter: impl Into<FilterExpr<Self::FilterKey>>) -> Self;
+
     #[must_use]
     fn with_sort(self, sort: Self::SortKey) -> Self;
     #[must_use]
@@ -35,7 +118,7 @@ pub trait SearchQuery {
     #[must_use]
     fn with_offset(self, offset: u64) -> Self;
 
-    fn filters(&self) -> impl Iterator<Item = (Self::FilterKey, &str)>;
+    fn filter(&self) -> &FilterExpr<Self::FilterKey>;
     fn sort(&self) -> Self::SortKey;
     fn reverse_sort(&self) -> bool;
     fn limit(&self) -> Option<u64>;
@@ -47,51 +130,45 @@ macro_rules! search_query {
         query: $query_name:ident,
         output: $output_ty:ty,
         filter_key: $filter_name:ident {
-            $(#[$first_filter_meta:meta])*
-            $first_filter:ident
-            $(,
+            $(
                 $(#[$filter_meta:meta])*
-                $filter:ident
-            )* $(,)?
+                $filter:ident($filter_ty:ty),
+            )*
         },
         sort_key: $sort_name:ident {
             $(
                 $(#[$sort_meta:meta])*
-                $sort:ident
-            ),* $(,)?
-        }
-        $(, extra_fields: {
+                $sort:ident,
+            )*
+        },
+        $(extra_fields: {
             $(
                 $(#[$field_meta:meta])*
-                $field_vis:vis $field_name:ident : $field_ty:ty
-            ),* $(,)?
-        })? $(,)?
+                $field_name:ident : $field_ty:ty,
+            )*
+        })?
     ) => {
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum $filter_name {
-    #[default]
-    $(#[$first_filter_meta])*
-    $first_filter,
     $(
         $(#[$filter_meta])*
-        $filter,
+        $filter($filter_ty),
     )*
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum $sort_name {
     #[default]
-    Unspecified,
     $(
         $(#[$sort_meta])*
         $sort,
     )*
 }
 
-#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
 pub struct $query_name {
-    pub filters: std::collections::HashMap<$filter_name, String>,
+    pub filter: $crate::FilterExpr<$filter_name>,
     pub sort: $sort_name,
     pub reverse_sort: bool,
     pub limit: Option<u64>,
@@ -100,7 +177,7 @@ pub struct $query_name {
     $(
         $(
             $(#[$field_meta])*
-            $field_vis $field_name: $field_ty,
+            pub $field_name: $field_ty,
         )*
     )?
 }
@@ -110,22 +187,11 @@ impl $crate::SearchQuery for $query_name {
     type SortKey = $sort_name;
     type Output = $output_ty;
 
-    fn empty() -> Self {
-        Default::default()
-    }
-
-    fn new(query: String) -> Self {
+    fn new(filter: impl Into<$crate::FilterExpr<Self::FilterKey>>) -> Self {
         Self {
-            filters: std::collections::HashMap::from(
-                [($filter_name::default(), query)]
-            ),
+            filter: filter.into(),
             ..Default::default()
         }
-    }
-
-    fn with_filter(mut self, filter: Self::FilterKey, query: String) -> Self {
-        self.filters.insert(filter, query);
-        self
     }
 
     fn with_sort(mut self, sort: Self::SortKey) -> Self {
@@ -148,8 +214,8 @@ impl $crate::SearchQuery for $query_name {
         self
     }
 
-    fn filters(&self) -> impl Iterator<Item = (Self::FilterKey, &str)> {
-        self.filters.iter().map(|(&k, v)| (k, v.as_str()))
+    fn filter(&self) -> &$crate::FilterExpr<Self::FilterKey> {
+        &self.filter
     }
 
     fn sort(&self) -> Self::SortKey {
@@ -169,93 +235,39 @@ impl $crate::SearchQuery for $query_name {
     }
 }
 
+$(::paste::paste!{impl $query_name {
+    $(#[must_use]
+    pub fn [<with_ $field_name>](mut self, $field_name: $field_ty) -> Self {
+        self.$field_name = $field_name;
+        self
+    })*
+}})?
+
 };
 }
 
 pub(crate) use search_query;
 
 search_query! {
-    query: SongOrTrackSearchQuery,
-    output: SongOrTrack,
-    filter_key: SongOrTrackFilterKey {
-        TitleAlbumArtist,
-        Title,
-        Artist,
-        /// If present (including ""), filters for songs that have playable tracks.
-        /// Non-empty strings filter by the associated track's provider.
-        /// Tracks not linked to a song will be filtered by provider if the string is non-empty.
-        Provider,
-    },
-    sort_key: SongOrTrackSortKey {
-        Title,
-    },
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum SongOrTrack {
-    Track(TrackSummary),
-    Song(SongSummary),
-}
-
-impl From<SongOrTrack> for InsertItem {
-    fn from(value: SongOrTrack) -> Self {
-        match value {
-            SongOrTrack::Track(track) => InsertItem::Track(track.id),
-            SongOrTrack::Song(song) => InsertItem::Song(song.id),
-        }
-    }
-}
-
-search_query! {
-    query: AlbumOrTrackGroupSearchQuery,
-    output: AlbumOrTrackGroup,
-    filter_key: AlbumOrTrackGroupFilterKey {
-        TitleArtist,
-        Title,
-        Artist,
-        /// If present (including ""), filters for albums that have playable tracks groups.
-        /// Non-empty strings filter by the associated track's provider.
-        /// Track groups not linked to an album will be filtered by provider if the string is non-empty.
-        Provider,
-    },
-    sort_key: AlbumOrTrackGroupSortKey {
-        Title,
-    },
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum AlbumOrTrackGroup {
-    TrackGroup(TrackGroupSummary),
-    Album(AlbumSummary),
-}
-
-impl From<AlbumOrTrackGroup> for InsertItem {
-    fn from(value: AlbumOrTrackGroup) -> Self {
-        match value {
-            AlbumOrTrackGroup::TrackGroup(group) => InsertItem::TrackGroup(group.id),
-            AlbumOrTrackGroup::Album(album) => InsertItem::Album(album.id),
-        }
-    }
-}
-
-search_query! {
     query: GeneralSearchQuery,
     output: SearchResult,
     filter_key: GeneralFilterKey {
         /// Equivalent to the most general filter key for the filtered entity type
-        Any,
+        Any(StringFilter),
         /// Matches track/album/etc title or artist name
-        TitleOrName,
+        TitleOrName(StringFilter),
         /// Matches track/album/etc artists or artist name
-        Artist,
-        Genre,
-        /// If present (including ""), filters for entities that have playable tracks/groups.
-        /// Non-empty strings filter by the associated track/group's provider.
-        Provider,
+        Artist(StringFilter),
+        Genre(StringFilter),
+        Provider(ProviderFilter),
     },
     sort_key: GeneralSortKey {
         Title,
     },
+    extra_fields: {
+        deduplicate_by_metadata_entity: bool,
+        match_singles_by_single_entity: bool,
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -273,17 +285,19 @@ search_query! {
     output: InsertItemSummary,
     filter_key: InsertItemFilterKey {
         /// Equivalent to the most general filter key for the filtered entity type
-        Any,
-        Title,
-        Artist,
-        Genre,
-        /// If present (including ""), filters for entities that have playable tracks/groups.
-        /// Non-empty strings filter by the associated track/group's provider.
-        Provider,
+        Any(StringFilter),
+        Title(StringFilter),
+        Artist(StringFilter),
+        Genre(StringFilter),
+        Provider(ProviderFilter),
     },
     sort_key: InsertItemSortKey {
         Title,
     },
+    extra_fields: {
+        deduplicate_by_metadata_entity: bool,
+        match_singles_by_single_entity: bool,
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

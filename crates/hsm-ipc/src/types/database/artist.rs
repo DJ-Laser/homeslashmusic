@@ -3,8 +3,8 @@ use std::fmt::Display;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AlbumSummary, EntitySource, MusicBrainzId, SongSummary, TrackGroupSummary, TrackSummary,
-    search_query,
+    AlbumSummary, EntitySource, MusicBrainzId, ProviderFilter, SongSummary, StringFilter,
+    TrackGroupSummary, TrackSummary, search_query,
 };
 
 /// The databse identifier for an `Artist`.
@@ -52,11 +52,9 @@ search_query! {
     query: ArtistSearchQuery,
     output: ArtistSummary,
     filter_key: ArtistFilterKey {
-        Name,
-        Genre,
-        /// If present (including ""), filters for artists that have playable tracks/groups.
-        /// Non-empty strings filter by the associated track/group's provider.
-        Provider,
+        Name(StringFilter),
+        Genre(StringFilter),
+        Provider(ProviderFilter),
     },
     sort_key: ArtistSortKey {
         Name,

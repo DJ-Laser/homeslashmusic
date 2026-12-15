@@ -1,7 +1,9 @@
 use std::{num::ParseFloatError, time::Duration};
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use hsm_ipc::{InsertItemSearchQuery, SearchQuery as _, SeekPosition};
+use hsm_ipc::{
+    InsertItemFilterKey, InsertItemSearchQuery, SearchQuery as _, SeekPosition, StringFilter,
+};
 
 #[derive(Debug, Parser)]
 pub struct Cli {
@@ -87,7 +89,11 @@ impl SearchQuery {
 
 impl From<&SearchQuery> for InsertItemSearchQuery {
     fn from(val: &SearchQuery) -> Self {
-        InsertItemSearchQuery::new(val.string())
+        InsertItemSearchQuery::new(InsertItemFilterKey::Any(StringFilter::ContainsFuzzy(
+            val.string(),
+        )))
+        .with_deduplicate_by_metadata_entity(true)
+        .with_match_singles_by_single_entity(true)
     }
 }
 

@@ -2,7 +2,10 @@ use std::{collections::HashMap, fmt::Display, time::Duration};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{ArtistCredit, MusicBrainzId, PlaylistSummary, TrackSummary, search_query};
+use crate::{
+    ArtistCredit, MusicBrainzId, PlaylistSummary, ProviderFilter, StringFilter, TrackSummary,
+    search_query,
+};
 
 /// The databse identifier for a `Song`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -69,13 +72,11 @@ search_query! {
     query: SongSearchQuery,
     output: SongSummary,
     filter_key: SongFilterKey {
-        TitleArtist,
-        Title,
-        Artist,
-        Genre,
-        /// If present (including ""), filters for songs that have playable tracks.
-        /// Non-empty strings filter by the associated track's provider.
-        Provider,
+        TitleArtist(StringFilter),
+        Title(StringFilter),
+        Artist(StringFilter),
+        Genre(StringFilter),
+        Provider(ProviderFilter),
     },
     sort_key: SongSortKey {
         Title,

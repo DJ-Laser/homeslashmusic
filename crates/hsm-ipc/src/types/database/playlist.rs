@@ -3,8 +3,7 @@ use std::fmt::Display;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AlbumSummary, EntitySource, ProviderId, SongSummary, TrackGroupSummary, TrackSummary,
-    search_query,
+    AlbumSummary, EntitySource, ProviderFilter, ProviderId, SongSummary, StringFilter, TrackGroupSummary, TrackSummary, search_query,
 };
 
 /// The databse identifier for a `Playlist`.
@@ -53,9 +52,9 @@ search_query! {
     query: PlaylistSearchQuery,
     output: PlaylistSummary,
     filter_key: PlaylistFilterKey {
-        Title,
-        Genre,
-        Provider,
+        Title(StringFilter),
+        Genre(StringFilter),
+        Provider(ProviderFilter),
     },
     sort_key: PlaylistSortKey {
         Title,
