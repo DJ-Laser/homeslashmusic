@@ -10,6 +10,7 @@ mod playlists;
 mod queue;
 mod reflection;
 mod status;
+mod stickers;
 
 use std::{
     io::{self, Write as _},
@@ -478,6 +479,11 @@ register_commands! {
     mounts::unmount,
     mounts::listmounts,
     mounts::listneighbors,
+
+    stickers::sticker,
+    stickers::stickernames,
+    stickers::stickertypes,
+    stickers::stickernamestypes,
 
     connection::kill,
     connection::password,

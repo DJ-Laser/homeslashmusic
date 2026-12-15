@@ -158,4 +158,11 @@ impl CommandError {
             message: format!("No such output: {output}"),
         }
     }
+
+    pub fn sticker_db_disabled() -> Self {
+        Self {
+            kind: ErrorKind::Unknown,
+            message: "sticker database is disabled".into(),
+        }
+    }
 }
