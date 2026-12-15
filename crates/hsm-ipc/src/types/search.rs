@@ -71,7 +71,7 @@ pub enum FilterExpr<F> {
 
 impl<F> FilterExpr<F> {
     pub fn empty() -> Self {
-        Self::Or(Vec::new())
+        Self::And(Vec::new())
     }
 
     pub fn and(values: impl IntoIterator<Item = FilterExpr<F>>) -> Self {

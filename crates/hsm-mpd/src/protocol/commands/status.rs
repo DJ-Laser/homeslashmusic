@@ -1,11 +1,12 @@
-use std::{collections::HashMap, io::Write as _};
-
-use hsm_ipc::{LoopMode, SingleMode};
+use std::io::Write as _;
 
 use hsm_ipc::{
-    AlbumOrTrackGroupFilterKey, AlbumOrTrackGroupSearchQuery, ArtistFilterKey, ArtistSearchQuery,
-    PlaybackState, SongOrTrackFilterKey, SongOrTrackSearchQuery, client::BatchRequestBuilder,
-    requests,
+    LoopMode, ProviderFilter, SearchQuery as _, SingleMode, TrackFilterKey, TrackGroupFilterKey,
+    TrackGroupSearchQuery, TrackSearchQuery,
+};
+
+use hsm_ipc::{
+    ArtistFilterKey, ArtistSearchQuery, PlaybackState, client::BatchRequestBuilder, requests,
 };
 
 use crate::{
@@ -162,23 +163,22 @@ pub async fn stats(
     let [] = ctx.args.fixed_params()?;
 
     let mut batch = BatchRequestBuilder::new();
-    let artists = batch.push(requests::SearchArtists(ArtistSearchQuery {
-        filters: HashMap::from([(ArtistFilterKey::Provider, String::new())]),
-        limit: Some(0),
-        ..Default::default()
-    }));
-    let albums = batch.push(requests::SearchAlbumsOrTrackGroups(
-        AlbumOrTrackGroupSearchQuery {
-            filters: HashMap::from([(AlbumOrTrackGroupFilterKey::Provider, String::new())]),
-            limit: Some(0),
-            ..Default::default()
-        },
+    let artists = batch.push(requests::SearchArtists(
+        ArtistSearchQuery::new(ArtistFilterKey::Provider(ProviderFilter::Exists))
+            .with_limit(Some(0)),
     ));
-    let songs = batch.push(requests::SearchSongsOrTracks(SongOrTrackSearchQuery {
-        filters: HashMap::from([(SongOrTrackFilterKey::Provider, String::new())]),
-        limit: Some(0),
-        ..Default::default()
-    }));
+    let albums = batch.push(requests::SearchTrackGroups(
+        TrackGroupSearchQuery::new(TrackGroupFilterKey::Provider(ProviderFilter::Exists))
+            .with_limit(Some(0))
+            .with_deduplicate_by_album(true)
+            .with_exclude_singles(true),
+    ));
+    let songs: hsm_ipc::client::BatchToken<requests::SearchTracks> =
+        batch.push(requests::SearchTracks(
+            TrackSearchQuery::new(TrackFilterKey::Provider(ProviderFilter::Exists))
+                .with_limit(Some(0))
+                .with_deduplicate_by_song(true),
+        ));
 
     let mut res = ctx.session.send(batch.parallel()).await?;
     let artists = res.take(artists)?;
