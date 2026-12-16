@@ -18,6 +18,7 @@ uuid.workspace = true
 slotmap.workspace = true
 float-cmp.workspace = true
 thiserror.workspace = true
+rustc-hash.workspace = true
 env_logger.workspace = true
 directories.workspace = true
 

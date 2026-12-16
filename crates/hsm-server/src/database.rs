@@ -237,20 +237,6 @@ impl DatabaseHandle {
         self.read_db(|db| db.search_general(query))
     }
 
-    pub fn search_songs_or_tracks(
-        &self,
-        query: &hsm_ipc::SongOrTrackSearchQuery,
-    ) -> hsm_ipc::SearchPage<hsm_ipc::SongOrTrack> {
-        self.read_db(|db| db.search_songs_or_tracks(query))
-    }
-
-    pub fn search_albums_or_track_groups(
-        &self,
-        query: &hsm_ipc::AlbumOrTrackGroupSearchQuery,
-    ) -> hsm_ipc::SearchPage<hsm_ipc::AlbumOrTrackGroup> {
-        self.read_db(|db| db.search_albums_or_track_groups(query))
-    }
-
     pub fn search_insert_items(
         &self,
         query: &hsm_ipc::InsertItemSearchQuery,

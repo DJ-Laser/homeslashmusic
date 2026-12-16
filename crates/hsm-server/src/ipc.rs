@@ -6,11 +6,10 @@ use std::{
 
 use futures_concurrency::concurrent_stream::{ConcurrentStream as _, IntoConcurrentStream as _};
 use hsm_ipc::{
-    AlbumDetails, AlbumOrTrackGroup, AlbumSummary, ArtistDetails, ArtistSummary, InsertItemSummary,
-    JobId, LoopMode, PlaybackState, PlaylistDetails, PlaylistSummary, ProviderId, QueuedTrack,
-    QueuedTrackId, SearchPage, SearchResult, SeekPosition, SingleMode, SongDetails, SongOrTrack,
-    SongSummary, TrackDetails, TrackGroupDetails, TrackGroupSummary, TrackSummary, requests,
-    server::RequestHandler,
+    AlbumDetails, AlbumSummary, ArtistDetails, ArtistSummary, InsertItemSummary, JobId, LoopMode,
+    PlaybackState, PlaylistDetails, PlaylistSummary, ProviderId, QueuedTrack, QueuedTrackId,
+    SearchPage, SearchResult, SeekPosition, SingleMode, SongDetails, SongSummary, TrackDetails,
+    TrackGroupDetails, TrackGroupSummary, TrackSummary, requests, server::RequestHandler,
 };
 use log::{error, info, warn};
 use smol::{
@@ -424,20 +423,6 @@ impl RequestHandler for AppHandle {
         requests::Search(query): requests::Search,
     ) -> Result<SearchPage<SearchResult>, hsm_ipc::ProtocolError> {
         Ok(self.database.search_general(&query))
-    }
-
-    async fn handle_search_songs_or_tracks(
-        &self,
-        requests::SearchSongsOrTracks(query): requests::SearchSongsOrTracks,
-    ) -> Result<SearchPage<SongOrTrack>, hsm_ipc::ProtocolError> {
-        Ok(self.database.search_songs_or_tracks(&query))
-    }
-
-    async fn handle_search_albums_or_track_groups(
-        &self,
-        requests::SearchAlbumsOrTrackGroups(query): requests::SearchAlbumsOrTrackGroups,
-    ) -> Result<SearchPage<AlbumOrTrackGroup>, hsm_ipc::ProtocolError> {
-        Ok(self.database.search_albums_or_track_groups(&query))
     }
 
     async fn handle_search_insert_items(

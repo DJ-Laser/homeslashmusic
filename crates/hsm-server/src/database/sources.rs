@@ -48,6 +48,12 @@ impl From<hsm_ipc::ProviderId> for ProviderId {
     }
 }
 
+impl PartialEq<hsm_ipc::ProviderId> for ProviderId {
+    fn eq(&self, other: &hsm_ipc::ProviderId) -> bool {
+        self.0 == other.0
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum TrackLocation {
     LocalFile(PathBuf),
