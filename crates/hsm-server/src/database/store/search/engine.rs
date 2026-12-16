@@ -282,8 +282,8 @@ impl<'a, Q: SearchQuery> SearchEngine<'a, Q> {
     fn evaluate_filter<Item: Copy>(
         &mut self,
         item: Item,
-        filter: &FilterExpr<Q::FilterKey>,
-        mut score_fn: impl FnMut(Item, &Q::FilterKey, &mut ItemScorer<'_>) -> Option<u32>,
+        filter: &'a FilterExpr<Q::FilterKey>,
+        mut score_fn: impl FnMut(Item, &'a Q::FilterKey, &mut ItemScorer<'a>) -> Option<u32>,
     ) -> Option<u32> {
         match filter {
             FilterExpr::Pred(key) => score_fn(item, key, &mut self.scorer),
@@ -308,7 +308,7 @@ impl<'a, Q: SearchQuery> SearchEngine<'a, Q> {
     pub fn search_into<Item: Copy, Output>(
         &mut self,
         items: impl IntoIterator<Item = Item>,
-        mut score_fn: impl FnMut(Item, &Q::FilterKey, &mut ItemScorer<'_>) -> Option<u32>,
+        mut score_fn: impl FnMut(Item, &'a Q::FilterKey, &mut ItemScorer<'a>) -> Option<u32>,
         summary_fn: impl Fn(Item) -> Output,
         out: &mut Vec<(Output, u32)>,
     ) {

@@ -1,29 +1,29 @@
 use hsm_ipc::{
-    AlbumFilterKey, ArtistFilterKey, PlaylistFilterKey, SongFilterKey, TrackFilterKey,
-    TrackGroupFilterKey,
+    AlbumFilterKeyView, ArtistFilterKeyView, PlaylistFilterKeyView, SongFilterKeyView,
+    TrackFilterKeyView, TrackGroupFilterKeyView,
 };
 use log::error;
 
 use crate::database::store::{
     AlbumData, AlbumId, ArtistData, ArtistId, DatabaseStore, PlaylistData, PlaylistId, SongData,
-    SongId, TrackData, TrackGroupData, TrackGroupId, TrackId, search::engine::SearchPattern,
+    SongId, TrackData, TrackGroupData, TrackGroupId, TrackId, search::engine::ItemScorer,
 };
 
 impl DatabaseStore {
-    pub(super) fn score_track(
+    pub(super) fn score_track<'a>(
         &self,
         id: TrackId,
         track: &TrackData,
-        key: TrackFilterKey,
-        mut pat: SearchPattern,
+        key: TrackFilterKeyView<'a>,
+        scorer: &mut ItemScorer<'a>,
     ) -> Option<u32> {
         match key {
-            TrackFilterKey::Title => pat.score(&track.title),
-            TrackFilterKey::Artist => {
+            TrackFilterKeyView::Title(filter) => scorer.score_str(filter, &track.title),
+            TrackFilterKeyView::Artist(filter) => {
                 let artists_text = track.artists.text();
-                pat.score_optional(artists_text.as_deref())
+                scorer.score_optional(filter, artists_text.as_deref())
             }
-            TrackFilterKey::TrackGroup => {
+            TrackFilterKeyView::TrackGroup(filter) => {
                 let group_title = track.track_group.and_then(|gid| {
                     self.get_track_group(gid)
                         .inspect_err(|err| {
@@ -33,10 +33,12 @@ impl DatabaseStore {
                         .map(|g| g.title.as_str())
                 });
 
-                pat.score_optional(group_title)
+                scorer.score_optional(filter, group_title)
             }
-            TrackFilterKey::Provider => pat.score(track.provider.name()),
-            TrackFilterKey::Song => {
+            TrackFilterKeyView::Provider(filter) => {
+                scorer.score_provider(filter, Some(&track.provider))
+            }
+            TrackFilterKeyView::Song(filter) => {
                 let song_title = track.song.and_then(|sid| {
                     self.get_song(sid)
                         .inspect_err(|err| {
@@ -46,9 +48,9 @@ impl DatabaseStore {
                         .map(|s| s.title.as_str())
                 });
 
-                pat.score_optional(song_title)
+                scorer.score_optional(filter, song_title)
             }
-            TrackFilterKey::TitleGroupArtist => {
+            TrackFilterKeyView::TitleGroupArtist(filter) => {
                 let artists_text = track.artists.text();
                 let group_title = track.track_group.and_then(|gid| {
                     self.get_track_group(gid)
@@ -59,29 +61,32 @@ impl DatabaseStore {
                         .map(|g| g.title.as_str())
                 });
 
-                pat.score_joined([
-                    Some(track.title.as_str()),
-                    group_title,
-                    artists_text.as_deref(),
-                ])
+                scorer.score_combined(
+                    filter,
+                    [
+                        Some(track.title.as_str()),
+                        group_title,
+                        artists_text.as_deref(),
+                    ],
+                )
             }
         }
     }
 
-    pub(super) fn score_track_group(
+    pub(super) fn score_track_group<'a>(
         &self,
         id: TrackGroupId,
         track_group: &TrackGroupData,
-        key: TrackGroupFilterKey,
-        mut pat: SearchPattern,
+        key: TrackGroupFilterKeyView<'a>,
+        scorer: &mut ItemScorer<'a>,
     ) -> Option<u32> {
         match key {
-            TrackGroupFilterKey::Title => pat.score(&track_group.title),
-            TrackGroupFilterKey::Artist => {
+            TrackGroupFilterKeyView::Title(filter) => scorer.score_str(filter, &track_group.title),
+            TrackGroupFilterKeyView::Artist(filter) => {
                 let artists_text = track_group.artists.text();
-                pat.score_optional(artists_text.as_deref())
+                scorer.score_optional(filter, artists_text.as_deref())
             }
-            TrackGroupFilterKey::Album => {
+            TrackGroupFilterKeyView::Album(filter) => {
                 let album_title = track_group.album.and_then(|aid| {
                     self.get_album(aid)
                         .inspect_err(|err| {
@@ -90,32 +95,39 @@ impl DatabaseStore {
                         .ok()
                         .map(|a| a.title.as_str())
                 });
-                pat.score_optional(album_title)
+                scorer.score_optional(filter, album_title)
             }
-            TrackGroupFilterKey::Provider => pat.score(track_group.provider.name()),
-            TrackGroupFilterKey::TitleArtist => {
+            TrackGroupFilterKeyView::Provider(filter) => {
+                scorer.score_provider(filter, Some(&track_group.provider))
+            }
+            TrackGroupFilterKeyView::TitleArtist(filter) => {
                 let artists_text = track_group.artists.text();
 
-                pat.score_joined([Some(track_group.title.as_str()), artists_text.as_deref()])
+                scorer.score_combined(
+                    filter,
+                    [Some(track_group.title.as_str()), artists_text.as_deref()],
+                )
             }
         }
     }
 
-    pub(super) fn score_song(
+    pub(super) fn score_song<'a>(
         &self,
         id: SongId,
         song: &SongData,
-        key: SongFilterKey,
-        mut pat: SearchPattern,
+        key: SongFilterKeyView<'a>,
+        scorer: &mut ItemScorer<'a>,
     ) -> Option<u32> {
         match key {
-            SongFilterKey::Title => pat.score(&song.title),
-            SongFilterKey::Artist => {
+            SongFilterKeyView::Title(filter) => scorer.score_str(filter, &song.title),
+            SongFilterKeyView::Artist(filter) => {
                 let artists_text = song.artists.text();
-                pat.score_optional(artists_text.as_deref())
+                scorer.score_optional(filter, artists_text.as_deref())
             }
-            SongFilterKey::Genre => pat.score_many(&song.genres),
-            SongFilterKey::Provider => {
+            SongFilterKeyView::Genre(filter) => {
+                scorer.score_many(filter, song.genres.iter().map(String::as_str))
+            }
+            SongFilterKeyView::Provider(filter) => {
                 let providers = song.derived.tracks().iter().filter_map(|&tid| {
                     self.get_track(tid)
                         .inspect_err(|err| {
@@ -124,31 +136,33 @@ impl DatabaseStore {
                         .ok()
                         .map(|t| &t.provider)
                 });
-                pat.score_providers(providers)
+                scorer.score_providers(filter, providers)
             }
-            SongFilterKey::TitleArtist => {
+            SongFilterKeyView::TitleArtist(filter) => {
                 let artists_text = song.artists.text();
 
-                pat.score_joined([Some(song.title.as_str()), artists_text.as_deref()])
+                scorer.score_combined(filter, [Some(song.title.as_str()), artists_text.as_deref()])
             }
         }
     }
 
-    pub(super) fn score_album(
+    pub(super) fn score_album<'a>(
         &self,
         id: AlbumId,
         album: &AlbumData,
-        key: AlbumFilterKey,
-        mut pat: SearchPattern,
+        key: AlbumFilterKeyView<'a>,
+        scorer: &mut ItemScorer<'a>,
     ) -> Option<u32> {
         match key {
-            AlbumFilterKey::Title => pat.score(&album.title),
-            AlbumFilterKey::Artist => {
+            AlbumFilterKeyView::Title(filter) => scorer.score_str(filter, &album.title),
+            AlbumFilterKeyView::Artist(filter) => {
                 let artists_text = album.artists.text();
-                pat.score_optional(artists_text.as_deref())
+                scorer.score_optional(filter, artists_text.as_deref())
             }
-            AlbumFilterKey::Genre => pat.score_many(&album.genres),
-            AlbumFilterKey::Provider => {
+            AlbumFilterKeyView::Genre(filter) => {
+                scorer.score_many(filter, album.genres.iter().map(String::as_str))
+            }
+            AlbumFilterKeyView::Provider(filter) => {
                 let providers = album.derived.track_groups().iter().filter_map(|&gid| {
                     self.get_track_group(gid)
                         .inspect_err(|err| {
@@ -157,27 +171,32 @@ impl DatabaseStore {
                         .ok()
                         .map(|g| &g.provider)
                 });
-                pat.score_providers(providers)
+                scorer.score_providers(filter, providers)
             }
-            AlbumFilterKey::TitleArtist => {
+            AlbumFilterKeyView::TitleArtist(filter) => {
                 let artists_text = album.artists.text();
 
-                pat.score_joined([Some(album.title.as_str()), artists_text.as_deref()])
+                scorer.score_combined(
+                    filter,
+                    [Some(album.title.as_str()), artists_text.as_deref()],
+                )
             }
         }
     }
 
-    pub(super) fn score_artist(
+    pub(super) fn score_artist<'a>(
         &self,
         id: ArtistId,
         artist: &ArtistData,
-        key: ArtistFilterKey,
-        mut pat: SearchPattern,
+        key: ArtistFilterKeyView<'a>,
+        scorer: &mut ItemScorer<'a>,
     ) -> Option<u32> {
         match key {
-            ArtistFilterKey::Name => pat.score(&artist.name),
-            ArtistFilterKey::Genre => pat.score_many(&artist.genres),
-            ArtistFilterKey::Provider => {
+            ArtistFilterKeyView::Name(filter) => scorer.score_str(filter, &artist.name),
+            ArtistFilterKeyView::Genre(filter) => {
+                scorer.score_many(filter, artist.genres.iter().map(String::as_str))
+            }
+            ArtistFilterKeyView::Provider(filter) => {
                 let providers = artist
                     .derived
                     .tracks()
@@ -199,21 +218,25 @@ impl DatabaseStore {
                             .map(|g| &g.provider)
                     }));
 
-                pat.score_providers(providers)
+                scorer.score_providers(filter, providers)
             }
         }
     }
 
-    pub(super) fn score_playlist(
+    pub(super) fn score_playlist<'a>(
         _id: PlaylistId,
         playlist: &PlaylistData,
-        key: PlaylistFilterKey,
-        mut pat: SearchPattern,
+        key: PlaylistFilterKeyView<'a>,
+        scorer: &mut ItemScorer<'a>,
     ) -> Option<u32> {
         match key {
-            PlaylistFilterKey::Title => pat.score(&playlist.title),
-            PlaylistFilterKey::Genre => pat.score_many(&playlist.genres),
-            PlaylistFilterKey::Provider => pat.score(playlist.provider.name()),
+            PlaylistFilterKeyView::Title(filter) => scorer.score_str(filter, &playlist.title),
+            PlaylistFilterKeyView::Genre(filter) => {
+                scorer.score_many(filter, playlist.genres.iter().map(String::as_str))
+            }
+            PlaylistFilterKeyView::Provider(filter) => {
+                scorer.score_providers(filter, Some(&playlist.provider))
+            }
         }
     }
 }

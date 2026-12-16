@@ -157,6 +157,27 @@ pub enum $filter_name {
     )*
 }
 
+::paste::paste!{
+#[cfg(feature = "server")]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum [<$filter_name View>]<'a> {
+    $(
+        $(#[$filter_meta])*
+        $filter(&'a $filter_ty),
+    )*
+}
+
+#[cfg(feature = "server")]
+impl<'a> From<&'a $filter_name> for [<$filter_name View>]<'a> {
+    fn from(value: &'a $filter_name) -> Self {
+        match value {
+            $($filter_name::$filter(inner) => Self::$filter(inner),)*
+        }
+    }
+}}
+
+
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum $sort_name {
     #[default]
