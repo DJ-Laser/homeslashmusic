@@ -6,7 +6,7 @@ use slotmap::DenseSlotMap;
 
 use crate::database::store::{
     ArtistCredit, ArtistData, ArtistId, DatabaseStore, Lookup, MissingDatabaseId, MusicBrainzId,
-    PlaylistId, TrackGroupId,
+    PlaylistId, releases::ReleaseId,
 };
 
 slotmap::new_key_type! {
@@ -25,14 +25,14 @@ impl Display for AlbumId {
 
 #[derive(Debug, Clone, Default)]
 pub struct DerivedAlbumData {
-    pub(super) track_groups: Vec<TrackGroupId>,
+    pub(super) releases: Vec<ReleaseId>,
     pub(super) in_playlists: Vec<PlaylistId>,
 }
 
 impl DerivedAlbumData {
-    /// Track groups for this album.
-    pub fn track_groups(&self) -> &Vec<TrackGroupId> {
-        &self.track_groups
+    /// Releases for this album.
+    pub fn releases(&self) -> &Vec<ReleaseId> {
+        &self.releases
     }
 
     /// Playlists this album is in.
@@ -41,7 +41,7 @@ impl DerivedAlbumData {
     }
 
     pub(super) fn clear(&mut self) {
-        self.track_groups.clear();
+        self.releases.clear();
         self.in_playlists.clear();
     }
 }
@@ -49,7 +49,7 @@ impl DerivedAlbumData {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AlbumData {
     /// The `MusicBrainzId` for this album.
-    pub mbid: MusicBrainzId,
+    pub mbid: Option<MusicBrainzId>,
     /// Album data derrived other database entries.
     #[serde(skip)]
     pub derived: DerivedAlbumData,
@@ -75,7 +75,7 @@ impl DatabaseStore {
 
     fn insert_album(&mut self, album: AlbumData) -> AlbumId {
         self.albums.insert_with_key(|id| {
-            self.lookup.insert_album(album.mbid, id);
+            self.lookup.insert_album(&album, id);
 
             Self::update_album_links(&mut self.artists, id, &album, false);
 
@@ -103,14 +103,17 @@ impl DatabaseStore {
     }
 
     pub fn update_or_insert_album(&mut self, album: AlbumData) -> AlbumId {
-        let Some(id) = self.lookup_album(album.mbid) else {
+        let Some(mbid) = album.mbid else {
+            return self.insert_album(album);
+        };
+
+        let Some(id) = self.lookup_album(mbid) else {
             return self.insert_album(album);
         };
 
         let Some(db_album) = self.albums.get_mut(id) else {
             error!(
-                "Error updating album with mbid {}: {}",
-                album.mbid,
+                "Error updating album with mbid {mbid}: {}",
                 MissingDatabaseId::Album(id)
             );
 
@@ -129,7 +132,9 @@ impl DatabaseStore {
 
     pub fn remove_album(&mut self, id: AlbumId) {
         if let Some(album) = self.albums.remove(id) {
-            self.lookup.album.remove(&album.mbid);
+            if let Some(mbid) = album.mbid {
+                self.lookup.album.remove(&mbid);
+            }
 
             Self::update_album_links(&mut self.artists, id, &album, true);
         }
@@ -137,64 +142,9 @@ impl DatabaseStore {
 }
 
 impl Lookup {
-    pub fn insert_album(&mut self, mbid: MusicBrainzId, id: AlbumId) {
-        self.album.insert(mbid, id);
-    }
-}
-
-impl DatabaseStore {
-    pub fn album_summary(id: AlbumId, album: &AlbumData) -> hsm_ipc::AlbumSummary {
-        hsm_ipc::AlbumSummary {
-            id: id.into(),
-            mbid: album.mbid,
-            title: album.title.clone(),
-            date: album.date.clone(),
-            genres: album.genres.clone(),
-            artists: album.artists.clone().into(),
+    pub fn insert_album(&mut self, album: &AlbumData, id: AlbumId) {
+        if let Some(mbid) = album.mbid {
+            self.album.insert(mbid, id);
         }
-    }
-
-    pub fn get_album_details(
-        &self,
-        id: AlbumId,
-    ) -> Result<hsm_ipc::AlbumDetails, MissingDatabaseId> {
-        let album = self.get_album(id)?;
-
-        let track_groups = album
-            .derived
-            .track_groups
-            .iter()
-            .filter_map(|&group_id| {
-                self.get_track_group(group_id)
-                    .inspect_err(|err| {
-                        error!("Failed to resolve track group for album {id}: {err}");
-                    })
-                    .ok()
-                    .map(|group| self.track_group_summary(group_id, group))
-            })
-            .collect();
-
-        let in_playlists = album
-            .derived
-            .in_playlists
-            .iter()
-            .filter_map(|&playlist_id| {
-                self.get_playlist(playlist_id)
-                    .inspect_err(|err| error!("Failed to resolve playlist for album {id}: {err}"))
-                    .ok()
-                    .map(|playlist| Self::playlist_summary(playlist_id, playlist))
-            })
-            .collect();
-
-        Ok(hsm_ipc::AlbumDetails {
-            id: id.into(),
-            mbid: album.mbid,
-            title: album.title.clone(),
-            date: album.date.clone(),
-            genres: album.genres.clone(),
-            artists: album.artists.clone().into(),
-            track_groups,
-            in_playlists,
-        })
     }
 }

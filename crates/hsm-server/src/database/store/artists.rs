@@ -1,14 +1,13 @@
 use std::{fmt::Display, mem};
 
-use hsm_ipc::ArtistSummary;
 use log::error;
 use serde::{Deserialize, Serialize};
 
 use crate::database::{
     sources::ArtistLocation,
     store::{
-        AlbumId, DatabaseStore, Lookup, MissingDatabaseId, MusicBrainzId, SongId, TrackGroupId,
-        TrackId,
+        AlbumId, DatabaseStore, Lookup, MissingDatabaseId, MusicBrainzId, SongId,
+        releases::ReleaseId,
     },
 };
 
@@ -28,44 +27,37 @@ impl Display for ArtistId {
 
 #[derive(Debug, Clone, Default)]
 pub struct DerivedArtistData {
-    pub(super) tracks: Vec<TrackId>,
-    pub(super) track_groups: Vec<TrackGroupId>,
     pub(super) songs: Vec<SongId>,
+    pub(super) releases: Vec<ReleaseId>,
     pub(super) albums: Vec<AlbumId>,
 }
 
 impl DerivedArtistData {
-    /// Tracks by this artist, unsorted.
-    pub fn tracks(&self) -> &Vec<TrackId> {
-        &self.tracks
-    }
-
-    /// Track groups by this artist, unsorted.
-    pub fn track_groups(&self) -> &Vec<TrackGroupId> {
-        &self.track_groups
-    }
-
-    /// Songs by this artist, unsorted.
+    /// Songs by this artist.
     pub fn songs(&self) -> &Vec<SongId> {
         &self.songs
     }
 
-    /// Albums by this artist, unsorted.
+    /// Releases by this artist.
+    pub fn releases(&self) -> &Vec<ReleaseId> {
+        &self.releases
+    }
+
+    /// Albums by this artist.
     pub fn albums(&self) -> &Vec<AlbumId> {
         &self.albums
     }
 
     pub(super) fn clear(&mut self) {
-        self.tracks.clear();
-        self.track_groups.clear();
         self.songs.clear();
+        self.releases.clear();
         self.albums.clear();
     }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ArtistData {
-    /// The `MusicBrainzId` for this album.
+    /// The MusicBrainz Artist id.
     pub mbid: Option<MusicBrainzId>,
     /// The locations of this artist.
     pub locations: Vec<ArtistLocation>,
@@ -96,8 +88,7 @@ impl DatabaseStore {
 
     fn insert_artist(&mut self, artist: ArtistData) -> ArtistId {
         self.artists.insert_with_key(|id| {
-            self.lookup
-                .insert_artist(artist.mbid, &artist.locations, id);
+            self.lookup.insert_artist(&artist, id);
 
             artist
         })
@@ -115,8 +106,10 @@ impl DatabaseStore {
         if let Some(db_artist) = self.artists.get_mut(id)
             && !db_artist.locations.contains(&location)
         {
-            db_artist.locations.push(location);
+            db_artist.locations.push(location.clone());
         }
+
+        self.lookup.artist_by_location.insert(location, id);
 
         Ok(id)
     }
@@ -140,6 +133,12 @@ impl DatabaseStore {
 
             return self.insert_artist(artist);
         };
+
+        for location in &artist.locations {
+            if !db_artist.locations.contains(location) {
+                self.lookup.artist_by_location.insert(location.clone(), id);
+            }
+        }
 
         for location in db_artist.locations.drain(..) {
             if !artist.locations.contains(&location) {
@@ -167,101 +166,13 @@ impl DatabaseStore {
 }
 
 impl Lookup {
-    pub fn insert_artist(
-        &mut self,
-        mbid: Option<MusicBrainzId>,
-        locations: &Vec<ArtistLocation>,
-        id: ArtistId,
-    ) {
-        if let Some(mbid) = mbid {
+    pub fn insert_artist(&mut self, artist: &ArtistData, id: ArtistId) {
+        if let Some(mbid) = artist.mbid {
             self.artist_by_mbid.insert(mbid, id);
         }
 
-        for location in locations {
+        for location in &artist.locations {
             self.artist_by_location.insert(location.clone(), id);
         }
-    }
-}
-
-impl DatabaseStore {
-    pub fn artist_summary(id: ArtistId, artist: &ArtistData) -> hsm_ipc::ArtistSummary {
-        ArtistSummary {
-            id: id.into(),
-            mbid: artist.mbid,
-            sources: artist.locations.iter().map(|l| l.clone().into()).collect(),
-            name: artist.name.clone(),
-            sort_name: artist.sort_name.clone(),
-            genres: artist.genres.clone(),
-        }
-    }
-
-    pub fn get_artist_details(
-        &self,
-        id: ArtistId,
-    ) -> Result<hsm_ipc::ArtistDetails, MissingDatabaseId> {
-        let artist = self.get_artist(id)?;
-
-        let albums = artist
-            .derived
-            .albums
-            .iter()
-            .filter_map(|&album_id| {
-                self.get_album(album_id)
-                    .inspect_err(|err| error!("Failed to resolve album for artist {id}: {err}"))
-                    .ok()
-                    .map(|album| Self::album_summary(album_id, album))
-            })
-            .collect();
-
-        let track_groups = artist
-            .derived
-            .track_groups
-            .iter()
-            .filter_map(|&group_id| {
-                self.get_track_group(group_id)
-                    .inspect_err(|err| {
-                        error!("Failed to resolve track group for artist {id}: {err}");
-                    })
-                    .ok()
-                    .map(|group| self.track_group_summary(group_id, group))
-            })
-            .collect();
-
-        let songs = artist
-            .derived
-            .songs
-            .iter()
-            .filter_map(|&song_id| {
-                self.get_song(song_id)
-                    .inspect_err(|err| error!("Failed to resolve song for artist {id}: {err}"))
-                    .ok()
-                    .map(|song| Self::song_summary(song_id, song))
-            })
-            .collect();
-
-        let tracks = artist
-            .derived
-            .tracks
-            .iter()
-            .filter_map(|&track_id| {
-                self.get_track(track_id)
-                    .inspect_err(|err| error!("Failed to resolve track for artist {id}: {err}"))
-                    .ok()
-                    .map(|track| self.track_summary(track_id, track))
-            })
-            .collect();
-
-        Ok(hsm_ipc::ArtistDetails {
-            id: id.into(),
-            mbid: artist.mbid,
-            sources: artist.locations.iter().cloned().map(Into::into).collect(),
-            name: artist.name.clone(),
-            sort_name: artist.sort_name.clone(),
-            genres: artist.genres.clone(),
-            albums,
-            track_groups,
-            songs,
-            tracks,
-        })
     }
 }

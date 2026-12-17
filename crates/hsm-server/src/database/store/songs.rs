@@ -6,8 +6,9 @@ use serde::{Deserialize, Serialize};
 use slotmap::DenseSlotMap;
 
 use crate::database::store::{
-    ArtistCredit, ArtistData, ArtistId, DatabaseStore, Lookup, MissingDatabaseId, MusicBrainzId,
-    PlaylistId, TrackId,
+    AlbumId, ArtistCredit, ArtistData, ArtistId, DatabaseStore, Lookup, MissingDatabaseId,
+    MusicBrainzId, PlaylistId, TrackData, TrackGroupData, TrackGroupId, TrackId,
+    releases::{ReleaseData, ReleaseId},
 };
 
 slotmap::new_key_type! {
@@ -28,6 +29,9 @@ impl Display for SongId {
 pub struct DerivedSongData {
     pub(super) tracks: Vec<TrackId>,
     pub(super) related_to: HashMap<SongRelationship, Vec<SongId>>,
+
+    pub(super) in_releases: Vec<ReleaseId>,
+    pub(super) in_albums: Vec<AlbumId>,
     pub(super) in_playlists: Vec<PlaylistId>,
 }
 
@@ -42,6 +46,16 @@ impl DerivedSongData {
         &self.related_to
     }
 
+    /// Releases this song is in.
+    pub fn in_releases(&self) -> &Vec<ReleaseId> {
+        &self.in_releases
+    }
+
+    /// Albums this song is in.
+    pub fn in_albums(&self) -> &Vec<AlbumId> {
+        &self.in_albums
+    }
+
     /// Playlists this song is in.
     pub fn in_playlists(&self) -> &Vec<PlaylistId> {
         &self.in_playlists
@@ -51,13 +65,15 @@ impl DerivedSongData {
         self.tracks.clear();
         self.related_to.clear();
         self.in_playlists.clear();
+        self.in_releases.clear();
+        self.in_albums.clear();
     }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SongData {
     /// The `MusicBrainzId` for this song.
-    pub mbid: MusicBrainzId,
+    pub mbid: Option<MusicBrainzId>,
     /// Song data derrived other database entries.
     #[serde(skip)]
     pub derived: DerivedSongData,
@@ -83,8 +99,8 @@ impl DatabaseStore {
         self.songs.get(id).ok_or(MissingDatabaseId::Song(id))
     }
 
-    pub fn lookup_song(&self, mbid: &MusicBrainzId) -> Option<SongId> {
-        self.lookup.song.get(mbid).copied()
+    pub fn lookup_song(&self, mbid: MusicBrainzId) -> Option<SongId> {
+        self.lookup.song.get(&mbid).copied()
     }
 
     pub(super) fn update_song_links(
@@ -106,7 +122,44 @@ impl DatabaseStore {
         }
     }
 
-    pub fn update_song_relationship_links(
+    pub(super) fn refresh_song_release_album_links(
+        songs: &mut DenseSlotMap<SongId, SongData>,
+        tracks: &DenseSlotMap<TrackId, TrackData>,
+        track_groups: &DenseSlotMap<TrackGroupId, TrackGroupData>,
+        releases: &DenseSlotMap<ReleaseId, ReleaseData>,
+        song_id: SongId,
+    ) {
+        let Some(song) = songs.get_mut(song_id) else {
+            return;
+        };
+
+        song.derived.in_releases.clear();
+        song.derived.in_albums.clear();
+
+        for &track_id in &song.derived.tracks {
+            let Some(track) = tracks.get(track_id) else {
+                continue;
+            };
+            let Some(group_id) = track.track_group else {
+                continue;
+            };
+            let Some(group) = track_groups.get(group_id) else {
+                continue;
+            };
+            let release_id = group.release;
+            if !song.derived.in_releases.contains(&release_id) {
+                song.derived.in_releases.push(release_id);
+            }
+
+            if let Some(release) = releases.get(release_id)
+                && !song.derived.in_albums.contains(&release.album)
+            {
+                song.derived.in_albums.push(release.album);
+            }
+        }
+    }
+
+    pub(super) fn update_song_relationship_links(
         songs: &mut DenseSlotMap<SongId, SongData>,
         id: SongId,
         remove: bool,
@@ -164,7 +217,7 @@ impl DatabaseStore {
     fn insert_song(&mut self, song: SongData) -> SongId {
         let id = self.songs.insert_with_key(|id| {
             let song = Self::fix_song_relationships(id, song);
-            self.lookup.insert_song(song.mbid, id);
+            self.lookup.insert_song(&song, id);
 
             Self::update_song_links(&mut self.artists, id, &song, false);
 
@@ -177,7 +230,11 @@ impl DatabaseStore {
     }
 
     pub fn update_or_insert_song(&mut self, song: SongData) -> SongId {
-        let Some(id) = self.lookup_song(&song.mbid) else {
+        let Some(mbid) = song.mbid else {
+            return self.insert_song(song);
+        };
+
+        let Some(id) = self.lookup_song(mbid) else {
             return self.insert_song(song);
         };
 
@@ -186,8 +243,7 @@ impl DatabaseStore {
         let song = Self::fix_song_relationships(id, song);
         let Some(db_song) = self.songs.get_mut(id) else {
             error!(
-                "Error updating song with mbid {}: {}",
-                song.mbid,
+                "Error updating song with mbid {mbid}: {}",
                 MissingDatabaseId::Song(id)
             );
 
@@ -209,7 +265,9 @@ impl DatabaseStore {
         Self::update_song_relationship_links(&mut self.songs, id, true);
 
         if let Some(song) = self.songs.remove(id) {
-            self.lookup.song.remove(&song.mbid);
+            if let Some(mbid) = song.mbid {
+                self.lookup.song.remove(&mbid);
+            }
 
             Self::update_song_links(&mut self.artists, id, &song, true);
         }
@@ -217,102 +275,9 @@ impl DatabaseStore {
 }
 
 impl Lookup {
-    pub fn insert_song(&mut self, mbid: MusicBrainzId, id: SongId) {
-        self.song.insert(mbid, id);
-    }
-}
-
-impl DatabaseStore {
-    pub fn song_summary(id: SongId, song: &SongData) -> hsm_ipc::SongSummary {
-        hsm_ipc::SongSummary {
-            id: id.into(),
-            mbid: song.mbid,
-            title: song.title.clone(),
-            length: song.length,
-            date: song.date.clone(),
-            artists: song.artists.clone().into(),
-            genres: song.genres.clone(),
+    pub fn insert_song(&mut self, song: &SongData, id: SongId) {
+        if let Some(mbid) = song.mbid {
+            self.song.insert(mbid, id);
         }
-    }
-
-    pub fn get_song_details(&self, id: SongId) -> Result<hsm_ipc::SongDetails, MissingDatabaseId> {
-        let song = self.get_song(id)?;
-
-        let tracks = song
-            .derived
-            .tracks
-            .iter()
-            .filter_map(|&track_id| {
-                self.get_track(track_id)
-                    .inspect_err(|err| error!("Failed to resolve track for song {id}: {err}"))
-                    .ok()
-                    .map(|track| self.track_summary(track_id, track))
-            })
-            .collect();
-
-        let relationships = song
-            .relationships
-            .iter()
-            .map(|(kind, targets)| {
-                let resolved = targets
-                    .iter()
-                    .filter_map(|&target_id| {
-                        self.get_song(target_id)
-                            .inspect_err(|err| {
-                                error!("Failed to resolve related song for song {id}: {err}");
-                            })
-                            .ok()
-                            .map(|target| Self::song_summary(target_id, target))
-                    })
-                    .collect();
-                (kind.clone(), resolved)
-            })
-            .collect();
-
-        let related_to = song
-            .derived
-            .related_to
-            .iter()
-            .map(|(kind, sources)| {
-                let resolved = sources
-                    .iter()
-                    .filter_map(|&source_id| {
-                        self.get_song(source_id)
-                            .inspect_err(|err| {
-                                error!("Failed to resolve source song for song {id}: {err}");
-                            })
-                            .ok()
-                            .map(|source| Self::song_summary(source_id, source))
-                    })
-                    .collect();
-                (kind.clone(), resolved)
-            })
-            .collect();
-
-        let in_playlists = song
-            .derived
-            .in_playlists
-            .iter()
-            .filter_map(|&playlist_id| {
-                self.get_playlist(playlist_id)
-                    .inspect_err(|err| error!("Failed to resolve playlist for song {id}: {err}"))
-                    .ok()
-                    .map(|playlist| Self::playlist_summary(playlist_id, playlist))
-            })
-            .collect();
-
-        Ok(hsm_ipc::SongDetails {
-            id: id.into(),
-            mbid: song.mbid,
-            title: song.title.clone(),
-            length: song.length,
-            date: song.date.clone(),
-            artists: song.artists.clone().into(),
-            genres: song.genres.clone(),
-            tracks,
-            relationships,
-            related_to,
-            in_playlists,
-        })
     }
 }

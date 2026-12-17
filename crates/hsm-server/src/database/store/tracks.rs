@@ -11,8 +11,8 @@ use slotmap::DenseSlotMap;
 use crate::database::{
     sources::{ProviderId, TrackLocation},
     store::{
-        ArtistCredit, ArtistData, ArtistId, DatabaseStore, Lookup, MissingDatabaseId, PlaylistId,
-        SongData, SongId, TrackGroupData, TrackGroupId,
+        DatabaseStore, Lookup, MissingDatabaseId, SongData, SongId, TrackGroupData, TrackGroupId,
+        releases::{ReleaseData, ReleaseId},
     },
 };
 
@@ -81,45 +81,24 @@ impl ReplayGain {
     }
 }
 
-#[derive(Debug, Clone, Default)]
-pub struct DerivedTrackData {
-    pub(super) in_playlists: Vec<PlaylistId>,
-}
-
-impl DerivedTrackData {
-    /// Playlists this track is in.
-    pub fn in_playlists(&self) -> &Vec<PlaylistId> {
-        &self.in_playlists
-    }
-
-    pub fn clear(&mut self) {
-        self.in_playlists.clear();
-    }
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TrackData {
     /// The name of the this track's provider.
     pub provider: ProviderId,
     /// The location of this track's audio data.
     pub location: TrackLocation,
-    /// Track data derrived other database entries.
-    #[serde(skip)]
-    pub derived: DerivedTrackData,
 
     /// The song this track is audio for.
-    pub song: Option<SongId>,
+    pub song: SongId,
     /// The track group this track is in.
     pub track_group: Option<TrackGroupId>,
 
-    /// The name of this track.
-    pub title: String,
     /// The length of this track.
     pub length: Duration,
     /// The track number of this track.
     pub track_number: Option<u32>,
-
-    pub artists: ArtistCredit,
+    /// The disc number of this track.
+    pub disc_number: Option<u32>,
 
     pub replay_gain: ReplayGain,
 }
@@ -134,16 +113,15 @@ impl DatabaseStore {
     }
 
     pub(super) fn update_track_links(
-        songs: &mut DenseSlotMap<SongId, SongData>,
+        tracks: &DenseSlotMap<TrackId, TrackData>,
         track_groups: &mut DenseSlotMap<TrackGroupId, TrackGroupData>,
-        artists: &mut DenseSlotMap<ArtistId, ArtistData>,
+        songs: &mut DenseSlotMap<SongId, SongData>,
+        releases: &DenseSlotMap<ReleaseId, ReleaseData>,
         id: TrackId,
         track: &TrackData,
         remove: bool,
     ) {
-        if let Some(song_id) = track.song
-            && let Some(song) = songs.get_mut(song_id)
-        {
+        if let Some(song) = songs.get_mut(track.song) {
             if remove {
                 song.derived.tracks.retain(|stored_id| *stored_id != id);
             } else if !song.derived.tracks.contains(&id) {
@@ -164,34 +142,29 @@ impl DatabaseStore {
             }
         }
 
-        for artist_id in track.artists.ids() {
-            let Some(artist) = artists.get_mut(*artist_id) else {
-                continue;
-            };
-
-            if remove {
-                artist.derived.tracks.retain(|stored_id| *stored_id != id);
-            } else if !artist.derived.tracks.contains(&id) {
-                artist.derived.tracks.push(id);
-            }
-        }
+        Self::refresh_song_release_album_links(songs, tracks, track_groups, releases, track.song);
     }
 
     fn insert_track(&mut self, track: TrackData) -> TrackId {
-        self.tracks.insert_with_key(|id| {
-            self.lookup.insert_track(track.location.clone(), id);
-
-            Self::update_track_links(
-                &mut self.songs,
-                &mut self.track_groups,
-                &mut self.artists,
-                id,
-                &track,
-                false,
-            );
+        let id = self.tracks.insert_with_key(|id| {
+            self.lookup.insert_track(&track, id);
 
             track
-        })
+        });
+
+        if let Some(inserted) = self.tracks.get(id) {
+            Self::update_track_links(
+                &self.tracks,
+                &mut self.track_groups,
+                &mut self.songs,
+                &self.releases,
+                id,
+                inserted,
+                false,
+            );
+        }
+
+        id
     }
 
     pub fn update_or_insert_track(&mut self, track: TrackData) -> TrackId {
@@ -209,26 +182,29 @@ impl DatabaseStore {
             return self.insert_track(track);
         };
 
+        let old_track = mem::replace(db_track, track);
+
         Self::update_track_links(
-            &mut self.songs,
+            &self.tracks,
             &mut self.track_groups,
-            &mut self.artists,
+            &mut self.songs,
+            &self.releases,
             id,
-            db_track,
+            &old_track,
             true,
         );
 
-        let old_track = mem::replace(db_track, track);
-        db_track.derived = old_track.derived;
-
-        Self::update_track_links(
-            &mut self.songs,
-            &mut self.track_groups,
-            &mut self.artists,
-            id,
-            db_track,
-            false,
-        );
+        if let Some(updated_track) = self.tracks.get(id) {
+            Self::update_track_links(
+                &self.tracks,
+                &mut self.track_groups,
+                &mut self.songs,
+                &self.releases,
+                id,
+                updated_track,
+                false,
+            );
+        }
 
         id
     }
@@ -238,9 +214,10 @@ impl DatabaseStore {
             self.lookup.track.remove(&track.location);
 
             Self::update_track_links(
-                &mut self.songs,
+                &self.tracks,
                 &mut self.track_groups,
-                &mut self.artists,
+                &mut self.songs,
+                &self.releases,
                 id,
                 &track,
                 true,
@@ -250,83 +227,7 @@ impl DatabaseStore {
 }
 
 impl Lookup {
-    pub fn insert_track(&mut self, location: TrackLocation, id: TrackId) {
-        self.track.insert(location, id);
-    }
-}
-
-impl DatabaseStore {
-    pub fn track_summary(&self, id: TrackId, track: &TrackData) -> hsm_ipc::TrackSummary {
-        let song = track.song.and_then(|song_id| {
-            self.get_song(song_id)
-                .inspect_err(|err| error!("Failed to resolve song for track {id}: {err}"))
-                .ok()
-                .map(|song| (song_id.into(), song.title.clone()))
-        });
-
-        let track_group = track.track_group.and_then(|track_group_id| {
-            self.get_track_group(track_group_id)
-                .inspect_err(|err| error!("Failed to resolve track group for track {id}: {err}"))
-                .ok()
-                .map(|track_group| (track_group_id.into(), track_group.title.clone()))
-        });
-
-        hsm_ipc::TrackSummary {
-            id: id.into(),
-            provider: track.provider.clone().into(),
-            source: track.location.clone().into(),
-            title: track.title.clone(),
-            length: track.length,
-            artists: track.artists.clone().into(),
-            song,
-            track_number: track.track_number,
-            track_group,
-        }
-    }
-
-    pub fn get_track_details(
-        &self,
-        id: TrackId,
-    ) -> Result<hsm_ipc::TrackDetails, MissingDatabaseId> {
-        let track = self.get_track(id)?;
-
-        let song = track.song.and_then(|song_id| {
-            self.get_song(song_id)
-                .inspect_err(|err| error!("Failed to resolve song for track {id}: {err}"))
-                .ok()
-                .map(|song| Self::song_summary(song_id, song))
-        });
-
-        let track_group = track.track_group.and_then(|track_group_id| {
-            self.get_track_group(track_group_id)
-                .inspect_err(|err| error!("Failed to resolve track group for track {id}: {err}"))
-                .ok()
-                .map(|track_group| self.track_group_summary(track_group_id, track_group))
-        });
-
-        let in_playlists = track
-            .derived
-            .in_playlists
-            .iter()
-            .filter_map(|&playlist_id| {
-                self.get_playlist(playlist_id)
-                    .inspect_err(|err| error!("Failed to resolve playlist for track {id}: {err}"))
-                    .ok()
-                    .map(|playlist| Self::playlist_summary(playlist_id, playlist))
-            })
-            .collect();
-
-        Ok(hsm_ipc::TrackDetails {
-            id: id.into(),
-            provider: track.provider.clone().into(),
-            source: track.location.clone().into(),
-            title: track.title.clone(),
-            length: track.length,
-            artists: track.artists.clone().into(),
-            song,
-            track_number: track.track_number,
-            track_group,
-            in_playlists,
-        })
+    pub fn insert_track(&mut self, track: &TrackData, id: TrackId) {
+        self.track.insert(track.location.clone(), id);
     }
 }
