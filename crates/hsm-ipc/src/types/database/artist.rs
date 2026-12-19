@@ -3,8 +3,8 @@ use std::fmt::Display;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AlbumSummary, EntitySource, MusicBrainzId, ProviderFilter, SongSummary, StringFilter,
-    TrackGroupSummary, TrackSummary, search_query,
+    AlbumId, EntitySource, IdAndName, MusicBrainzId, ProviderFilter, ReleaseId, SongId,
+    StringFilter, search_query,
 };
 
 /// The databse identifier for an `Artist`.
@@ -38,14 +38,12 @@ pub struct ArtistDetails {
     pub sort_name: Option<String>,
     pub genres: Vec<String>,
 
-    /// Tracks credited to this artist.
-    pub tracks: Vec<TrackSummary>,
-    /// Track groups credited to this artist.
-    pub track_groups: Vec<TrackGroupSummary>,
     /// Songs credited to this artist.
-    pub songs: Vec<SongSummary>,
+    pub songs: Vec<IdAndName<SongId>>,
+    /// Releases credited to this artist.
+    pub releases: Vec<IdAndName<ReleaseId>>,
     /// Albums credited to this artist.
-    pub albums: Vec<AlbumSummary>,
+    pub albums: Vec<IdAndName<AlbumId>>,
 }
 
 search_query! {

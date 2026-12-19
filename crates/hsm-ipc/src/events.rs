@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use crate::{JobId, LoopMode, PlaybackState, QueuedTrack, SingleMode};
+use crate::{JobId, LoopMode, PlaybackState, QueuedTrackId, SingleMode};
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[non_exhaustive]
@@ -14,7 +14,7 @@ pub enum Event {
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub enum PlaybackEvent {
-    CurrentTrack(Option<(QueuedTrack, Duration)>),
+    CurrentTrack(Option<(QueuedTrackId, Duration)>),
     PlaybackState(PlaybackState),
     Seek(Duration),
 }

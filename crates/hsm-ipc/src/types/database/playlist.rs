@@ -3,7 +3,8 @@ use std::fmt::Display;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AlbumSummary, EntitySource, ProviderFilter, ProviderId, SongSummary, StringFilter, TrackGroupSummary, TrackSummary, search_query,
+    AlbumId, EntitySource, IdAndName, ProviderFilter, ProviderId, ReleaseId, SongId, StringFilter,
+    search_query,
 };
 
 /// The databse identifier for a `Playlist`.
@@ -18,11 +19,10 @@ impl Display for PlaylistId {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum PlaylistEntry {
-    Track(TrackSummary),
-    TrackGroup(TrackGroupSummary),
-    Song(SongSummary),
-    Album(AlbumSummary),
-    Playlist(PlaylistSummary),
+    Song(IdAndName<SongId>),
+    Release(IdAndName<ReleaseId>),
+    Album(IdAndName<AlbumId>),
+    Playlist(IdAndName<PlaylistId>),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -58,6 +58,5 @@ search_query! {
     },
     sort_key: PlaylistSortKey {
         Title,
-        Provider,
     },
 }

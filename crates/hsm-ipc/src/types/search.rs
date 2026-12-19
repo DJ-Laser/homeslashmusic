@@ -1,8 +1,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AlbumSummary, ArtistSummary, InsertItem, PlaylistSummary, ProviderId, SongSummary,
-    TrackGroupSummary, TrackSummary,
+    AlbumSummary, ArtistSummary, InsertItem, PlaylistSummary, ProviderId, ReleaseSummary,
+    SongSummary,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -60,6 +60,28 @@ pub enum ProviderFilter {
     NotExists,
     /// Matches if the entity has playable tracks from a specific provider.
     Exact(ProviderId),
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SearchSingleMode {
+    /// Include both the single's `Song` and its single-track `Album`/`Release`.
+    #[default]
+    Include,
+    /// Exclude `Song` entities that represent a single (keep only the `Album`/`Release`).
+    ExcludeSongs,
+    /// Exclude `Album`/`Release` entities that represent a single (keep only the `Song`).
+    ExcludeAlbums,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SearchReleaseMode {
+    /// Return both `Album` and `Release` results independently.
+    #[default]
+    Both,
+    /// If an `Album` has only 1 `Release`, return only the `Album` (suppressing the single `Release`).
+    CollapseSingleRelease,
+    /// Always return `Album`s only (suppressing all `Release`s).
+    AlbumsOnly,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -286,16 +308,15 @@ search_query! {
         Title,
     },
     extra_fields: {
-        deduplicate_by_metadata_entity: bool,
-        match_singles_by_single_entity: bool,
+        single_mode: SearchSingleMode,
+        release_mode: SearchReleaseMode,
     }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum SearchResult {
-    Track(TrackSummary),
     Song(SongSummary),
-    TrackGroup(TrackGroupSummary),
+    Release(ReleaseSummary),
     Album(AlbumSummary),
     Artist(ArtistSummary),
     Playlist(PlaylistSummary),
@@ -316,16 +337,15 @@ search_query! {
         Title,
     },
     extra_fields: {
-        deduplicate_by_metadata_entity: bool,
-        match_singles_by_single_entity: bool,
+        single_mode: SearchSingleMode,
+        release_mode: SearchReleaseMode,
     }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum InsertItemSummary {
-    Track(TrackSummary),
     Song(SongSummary),
-    TrackGroup(TrackGroupSummary),
+    Release(ReleaseSummary),
     Album(AlbumSummary),
     Playlist(PlaylistSummary),
 }
@@ -333,9 +353,9 @@ pub enum InsertItemSummary {
 impl From<InsertItemSummary> for InsertItem {
     fn from(value: InsertItemSummary) -> Self {
         match value {
-            InsertItemSummary::Track(track) => InsertItem::Track(track.id),
             InsertItemSummary::Song(song) => InsertItem::Song(song.id),
-            InsertItemSummary::TrackGroup(group) => InsertItem::TrackGroup(group.id),
+            InsertItemSummary::Release(release) => InsertItem::Release(release.id),
+
             InsertItemSummary::Album(album) => InsertItem::Album(album.id),
             InsertItemSummary::Playlist(playlist) => InsertItem::Playlist(playlist.id),
         }

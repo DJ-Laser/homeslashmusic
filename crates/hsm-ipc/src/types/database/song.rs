@@ -3,8 +3,8 @@ use std::{collections::HashMap, fmt::Display, time::Duration};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    ArtistCredit, MusicBrainzId, PlaylistSummary, ProviderFilter, StringFilter, TrackSummary,
-    search_query,
+    AlbumId, ArtistCredit, MusicBrainzId, PlaylistId, ProviderFilter, ReleaseId, SearchSingleMode,
+    StringFilter, TrackId, search_query,
 };
 
 /// The databse identifier for a `Song`.
@@ -39,33 +39,32 @@ impl Display for SongRelationship {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SongSummary {
     pub id: SongId,
-    pub mbid: MusicBrainzId,
+    pub mbid: Option<MusicBrainzId>,
 
     pub title: String,
     pub length: Option<Duration>,
-    pub date: Option<String>,
-    pub artists: Option<ArtistCredit>,
+    pub first_release_date: Option<String>,
+    pub artists: ArtistCredit,
     pub genres: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SongDetails {
     pub id: SongId,
-    pub mbid: MusicBrainzId,
+    pub mbid: Option<MusicBrainzId>,
 
     pub title: String,
     pub length: Option<Duration>,
-    pub date: Option<String>,
-    pub artists: Option<ArtistCredit>,
+    pub first_release_date: Option<String>,
+    pub artists: ArtistCredit,
     pub genres: Vec<String>,
 
-    /// Playable tracks with audio for this song across providers.
-    pub tracks: Vec<TrackSummary>,
-    /// Outgoing relationships (e.g., remixes/samples/compiles).
-    pub relationships: HashMap<SongRelationship, Vec<SongSummary>>,
-    /// Incoming relationships (songs that remix/compile this song).
-    pub related_to: HashMap<SongRelationship, Vec<SongSummary>>,
-    pub in_playlists: Vec<PlaylistSummary>,
+    pub tracks: Vec<TrackId>,
+    pub in_releases: Vec<ReleaseId>,
+    pub in_albums: Vec<AlbumId>,
+    pub relationships: HashMap<SongRelationship, Vec<SongId>>,
+    pub related_to: HashMap<SongRelationship, Vec<SongId>>,
+    pub in_playlists: Vec<PlaylistId>,
 }
 
 search_query! {
@@ -80,6 +79,9 @@ search_query! {
     },
     sort_key: SongSortKey {
         Title,
-        Date,
+        FirstReleaseDate,
     },
+    extra_fields: {
+        single_mode: SearchSingleMode,
+    }
 }

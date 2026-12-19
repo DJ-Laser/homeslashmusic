@@ -1,6 +1,7 @@
 mod album;
 mod artist;
 mod playlist;
+mod release;
 mod song;
 mod track;
 mod track_group;
@@ -12,9 +13,16 @@ use serde::{Deserialize, Serialize};
 pub use album::*;
 pub use artist::*;
 pub use playlist::*;
+pub use release::*;
 pub use song::*;
 pub use track::*;
 pub use track_group::*;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct IdAndName<I> {
+    pub id: I,
+    pub name: String,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct JobId(pub u32);

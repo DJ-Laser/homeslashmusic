@@ -4,10 +4,10 @@ use crate::{
     AlbumDetails, AlbumId, AlbumSearchQuery, AlbumSummary, ArtistDetails, ArtistId,
     ArtistSearchQuery, ArtistSummary, GeneralSearchQuery, InsertItem, InsertItemSearchQuery,
     InsertItemSummary, InsertPosition, JobId, LoopMode, PlaybackState, PlaylistDetails, PlaylistId,
-    PlaylistSearchQuery, PlaylistSummary, ProviderId, QueuedTrack, QueuedTrackId, SearchPage,
-    SearchResult, SeekOffset, SingleMode, SongDetails, SongId, SongSearchQuery, SongSummary,
-    TrackDetails, TrackGroupDetails, TrackGroupId, TrackGroupSearchQuery, TrackGroupSummary,
-    TrackId, TrackSearchQuery, TrackSummary, Version, define_requests,
+    PlaylistSearchQuery, PlaylistSummary, ProviderId, QueuedTrack, QueuedTrackId, ReleaseDetails,
+    ReleaseId, ReleaseSearchQuery, ReleaseSummary, SearchPage, SearchResult, SeekOffset,
+    SingleMode, SongDetails, SongId, SongSearchQuery, SongSummary, TrackDetails, TrackGroupDetails,
+    TrackGroupId, TrackId, Version, define_requests,
 };
 
 define_requests! {
@@ -98,9 +98,8 @@ define_requests! {
     Search(GeneralSearchQuery) -> SearchPage<SearchResult>;
     SearchInsertItems(InsertItemSearchQuery) -> SearchPage<InsertItemSummary>;
 
-    SearchTracks(TrackSearchQuery) -> SearchPage<TrackSummary>;
-    SearchTrackGroups(TrackGroupSearchQuery) -> SearchPage<TrackGroupSummary>;
     SearchSongs(SongSearchQuery) -> SearchPage<SongSummary>;
+    SearchReleases(ReleaseSearchQuery) -> SearchPage<ReleaseSummary>;
     SearchAlbums(AlbumSearchQuery) -> SearchPage<AlbumSummary>;
     SearchArtists(ArtistSearchQuery) -> SearchPage<ArtistSummary>;
     SearchPlaylists(PlaylistSearchQuery) -> SearchPage<PlaylistSummary>;
@@ -108,7 +107,16 @@ define_requests! {
     GetTrack(TrackId) -> TrackDetails;
     GetTrackGroup(TrackGroupId) -> TrackGroupDetails;
     GetSong(SongId) -> SongDetails;
+    GetRelease(ReleaseId) -> ReleaseDetails;
     GetAlbum(AlbumId) -> AlbumDetails;
     GetArtist(ArtistId) -> ArtistDetails;
     GetPlaylist(PlaylistId) -> PlaylistDetails;
+
+    GetTracks(Vec<TrackId>) -> Vec<TrackDetails>;
+    GetTrackGroups(Vec<TrackGroupId>) -> Vec<TrackGroupDetails>;
+    GetSongs(Vec<SongId>) -> Vec<SongSummary>;
+    GetReleases(Vec<ReleaseId>) -> Vec<ReleaseSummary>;
+    GetAlbums(Vec<AlbumId>) -> Vec<AlbumSummary>;
+    GetArtists(Vec<ArtistId>) -> Vec<ArtistSummary>;
+    GetPlaylists(Vec<PlaylistId>) -> Vec<PlaylistSummary>;
 }
