@@ -104,6 +104,13 @@ impl ArtistCredit {
         format!("{self}")
     }
 
+    pub fn has_text(&self) -> bool {
+        match self {
+            ArtistCredit::Rich(artist_credit_items) => !artist_credit_items.is_empty(),
+            ArtistCredit::Simple { text, .. } => !text.is_empty(),
+        }
+    }
+
     pub fn ids(&self) -> impl Iterator<Item = &ArtistId> {
         enum IdsIter<'a> {
             Rich(slice::Iter<'a, ArtistCreditItem>),

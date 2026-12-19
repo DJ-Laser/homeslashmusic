@@ -23,7 +23,7 @@ pub struct ReleaseSummary {
 
     pub title: String,
     pub release_date: Option<String>,
-    pub artists: Option<ArtistCredit>,
+    pub artists: ArtistCredit,
     pub album: Option<IdAndName<AlbumId>>,
 
     /// Cannonical track count for this release.
@@ -37,7 +37,7 @@ pub struct ReleaseDetails {
 
     pub title: String,
     pub release_date: Option<String>,
-    pub artists: Option<ArtistCredit>,
+    pub artists: ArtistCredit,
     pub album: Option<IdAndName<AlbumId>>,
 
     /// Cannonical track count for this release.

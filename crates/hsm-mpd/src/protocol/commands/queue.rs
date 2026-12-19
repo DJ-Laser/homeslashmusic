@@ -33,10 +33,12 @@ async fn add_impl(
     let insert_item = match VirtualPath::from_str(path).map_err(|()| not_found_error())? {
         VirtualPath::Song(song_id) => InsertItem::Song(song_id),
         VirtualPath::Track(track_id)
+        | VirtualPath::TrackGroupTrack(_, track_id)
         | VirtualPath::AlbumTrack(_, track_id)
-        | VirtualPath::TrackGroupTrack(_, track_id) => InsertItem::Track(track_id),
+        | VirtualPath::ReleaseTrack(_, track_id) => InsertItem::Track(track_id),
 
         VirtualPath::Album(album_id) if allow_directories => InsertItem::Album(album_id),
+        VirtualPath::Release(release_id) if allow_directories => InsertItem::Release(release_id),
         VirtualPath::TrackGroup(track_group_id) if allow_directories => {
             InsertItem::TrackGroup(track_group_id)
         }
@@ -219,7 +221,7 @@ pub async fn playlist(
 
     for (pos, track) in queue.iter().enumerate() {
         write!(ctx.writer, "{pos}:")?;
-        write_queue_track_file(ctx.writer, track)?;
+        write_queue_track_file(ctx.writer, &track.track)?;
     }
 
     Ok(())
@@ -237,7 +239,11 @@ pub async fn playlistid(
     let queue = ctx.session.send(requests::GetQueuedTracks).await?;
 
     if let Some(target_id) = target_id {
-        let Some((pos, track)) = queue.iter().enumerate().find(|(_, t)| t.id == target_id) else {
+        let Some((pos, track)) = queue
+            .iter()
+            .enumerate()
+            .find(|(_, t)| t.queue_id == target_id)
+        else {
             return Err(CommandError::no_such_song_id(target_id).into());
         };
 

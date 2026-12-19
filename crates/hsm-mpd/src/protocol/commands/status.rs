@@ -1,8 +1,8 @@
 use std::io::Write as _;
 
 use hsm_ipc::{
-    LoopMode, ProviderFilter, SearchQuery as _, SingleMode, TrackFilterKey, TrackGroupFilterKey,
-    TrackGroupSearchQuery, TrackSearchQuery,
+    AlbumFilterKey, AlbumSearchQuery, LoopMode, ProviderFilter, SearchQuery as _, SearchSingleMode,
+    SingleMode, SongFilterKey, SongSearchQuery,
 };
 
 use hsm_ipc::{
@@ -41,7 +41,7 @@ pub async fn currentsong(
     let current = res.take(current)?;
 
     if let Some(current) = current
-        && let Some(pos) = queue.iter().position(|&id| id == current.id)
+        && let Some(pos) = queue.iter().position(|&id| id == current.queue_id)
     {
         write_queue_track(ctx.writer, pos, &current)?;
     }
@@ -110,10 +110,10 @@ pub async fn status(
     writeln!(ctx.writer, "state: {state}")?;
 
     if let Some(current) = current
-        && let Some(position) = queue.iter().position(|&id| id == current.id)
+        && let Some(position) = queue.iter().position(|&id| id == current.queue_id)
     {
         writeln!(ctx.writer, "song: {position}")?;
-        writeln!(ctx.writer, "songid: {}", current.id)?;
+        writeln!(ctx.writer, "songid: {}", current.queue_id)?;
 
         let next_idx = match (loop_mode, single_mode) {
             // Playback will stop after current if in single mode
@@ -135,13 +135,13 @@ pub async fn status(
                 ctx.writer,
                 "time: {}:{}",
                 current_position.as_secs(),
-                current.metadata.length.as_secs()
+                current.track.length.as_secs()
             )?;
             writeln!(ctx.writer, "elapsed: {:.3}", current_position.as_secs_f64())?;
             writeln!(
                 ctx.writer,
                 "duration: {:.3}",
-                current.metadata.length.as_secs_f64()
+                current.track.length.as_secs_f64()
             )?;
         }
     }
@@ -167,18 +167,16 @@ pub async fn stats(
         ArtistSearchQuery::new(ArtistFilterKey::Provider(ProviderFilter::Exists))
             .with_limit(Some(0)),
     ));
-    let albums = batch.push(requests::SearchTrackGroups(
-        TrackGroupSearchQuery::new(TrackGroupFilterKey::Provider(ProviderFilter::Exists))
+    let albums = batch.push(requests::SearchAlbums(
+        AlbumSearchQuery::new(AlbumFilterKey::Provider(ProviderFilter::Exists))
             .with_limit(Some(0))
-            .with_deduplicate_by_album(true)
-            .with_exclude_singles(true),
+            .with_single_mode(SearchSingleMode::ExcludeAlbums),
     ));
-    let songs: hsm_ipc::client::BatchToken<requests::SearchTracks> =
-        batch.push(requests::SearchTracks(
-            TrackSearchQuery::new(TrackFilterKey::Provider(ProviderFilter::Exists))
-                .with_limit(Some(0))
-                .with_deduplicate_by_song(true),
-        ));
+    let songs = batch.push(requests::SearchSongs(
+        SongSearchQuery::new(SongFilterKey::Provider(ProviderFilter::Exists))
+            .with_limit(Some(0))
+            .with_single_mode(SearchSingleMode::ExcludeAlbums),
+    ));
 
     let mut res = ctx.session.send(batch.parallel()).await?;
     let artists = res.take(artists)?;

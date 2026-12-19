@@ -2,11 +2,15 @@ use std::fmt::Display;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{AlbumId, PlaylistId, ReleaseId, SongId, TrackDetails};
+use crate::{
+    AlbumId, IdAndName, PlaylistId, ReleaseId, SongId, TrackDetails, TrackGroupId, TrackId,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum InsertItem {
     Song(SongId),
+    Track(TrackId),
+    TrackGroup(TrackGroupId),
     Release(ReleaseId),
     Album(AlbumId),
     Playlist(PlaylistId),
@@ -39,4 +43,11 @@ impl Display for QueuedTrackId {
 pub struct QueuedTrack {
     pub queue_id: QueuedTrackId,
     pub track: TrackDetails,
+    pub album: Option<QueuedTrackAlbum>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct QueuedTrackAlbum {
+    pub release: IdAndName<ReleaseId>,
+    pub album: IdAndName<AlbumId>,
 }

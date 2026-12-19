@@ -43,12 +43,11 @@ fn print_queue(client: &mut IpcClient) -> Result<(), crate::AppError> {
     let current_track_id = client.send(requests::GetCurrentQueuedTrackId)?;
 
     for QueuedTrack {
-        queue_id: id,
-        track,
+        queue_id, track, ..
     } in tracks
     {
         if let Some(current_id) = current_track_id
-            && current_id == id
+            && current_id == queue_id
         {
             println!("> {}", track.song.title);
         } else {
