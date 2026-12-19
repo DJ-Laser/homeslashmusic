@@ -2,7 +2,8 @@ use std::{num::ParseFloatError, time::Duration};
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use hsm_ipc::{
-    InsertItemFilterKey, InsertItemSearchQuery, SearchQuery as _, SeekPosition, StringFilter,
+    InsertItemFilterKey, InsertItemSearchQuery, SearchQuery as _, SearchReleaseMode,
+    SearchSingleMode, SeekPosition, StringFilter,
 };
 
 #[derive(Debug, Parser)]
@@ -92,8 +93,8 @@ impl From<&SearchQuery> for InsertItemSearchQuery {
         InsertItemSearchQuery::new(InsertItemFilterKey::Any(StringFilter::ContainsFuzzy(
             val.string(),
         )))
-        .with_deduplicate_by_metadata_entity(true)
-        .with_match_singles_by_single_entity(true)
+        .with_release_mode(SearchReleaseMode::CollapseSingleRelease)
+        .with_single_mode(SearchSingleMode::ExcludeAlbums)
     }
 }
 
