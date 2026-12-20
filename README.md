@@ -36,9 +36,9 @@ Run `hsm help` to see available options.
 ### Common Commands
 
 ```bash
-# Recursively add files to the music database
-# See the Database Usage section below
-hsm update <PATH>
+# Add tracks from the config file to the database
+# See the Database Usage and Config sections below
+hsm update
 
 # View the contents of the play queue
 hsm queue
@@ -57,6 +57,41 @@ hsm p # Alias for `hsm play-pause`
 
 `hsm-server` also implements the [MIPRS](https://specifications.freedesktop.org/mpris-spec/latest/index.html) d-bus interface, so it is possible to control it using programs such as `playerctl`.
 
+## The Config File
+
+The config file is located at `$XDG_CONFIG_HOME/homeslashmusic/config.kdl`. (`$XDG_CONFIG_HOME` is usually set to `~/.config`)
+You can use `hsm-server validate <CONFIG_FILE>` to check a config file for errors without starting the full `hsm-server`.
+
+The default config file can be seen at [./crates/hsm-server/default-config.kdl](./crates/hsm-server/default-config.kdl)
+
+### Adding Providers
+
+To load audio files into the database, you must add providers to the config file. Providers are listed as children of the database node, and each provider gets a unique name.
+Children of the provider node list the sources that provider will try to load. If multiple providers try to load the same source, the first declared provider wins.
+
+```kdl
+database {
+    provider "My 100 gecs files" {
+        local "~/Music/100gecs"
+    }
+
+    // This provider will try to load `~/Music/100gecs`, but "My 100 gecs files" will be listed
+    // as the provider for that directory's files because it was listed first.
+    provider "Local Files" {
+        local "~/Music"
+    }
+
+    // This provider won't conflict with the previous two, so all files in
+    // `/mnt/cdrom` will be listed as provided by "CD Drive"
+    provider "CD Drive" {
+        local "/mnt/cdrom"
+    }
+}
+```
+
+Provider Types:
+- `local <PATH>` Loads local files from the filesystem. `<PATH>` may be a single file or a directory to search recursively. `~` will be expanded to the home directory of the user that started hsm-server, but other shell variables will not be inserted.
+
 ## Using MPD clients
 
 The `hsm-mpd` program is an optional translation layer to allow mpd clients to connect to homeslashmusic. Due to protocol and feature differences, some commands may do nothing, and some idle events may never fire. `hsm-mpd` uses the `MPD_HOST` environment variable to open it's unix socket, falling back to `$XDG_RUNTIME_DIR/mpd/socket`. Currently TCP sockets are not supported.
@@ -65,7 +100,7 @@ Currently, `hsm-mpd` only implements the `begin_command_list`, `clearerror`, `cl
 
 ## Database Usage
 
-Run `hsm update <PATH>` to load tracks into the database. You can use a path to a single audio file, or a directory, which will be searched recursively. There is currently no support for loading playlist files.
+Run `hsm update` to load tracks from the configured providers into the database. See the configuration section for more info.
 
 Audio files must be tagged with MusicBrainz ids to fetch Song, Album, and Artist information. See [MusicBrainz Picard](https://picard.musicbrainz.org/) for a free MusicBrainz-aware tagging program. Audio files without MusicBrainz tags will load Tracks and TrackGroups, but not Songs, Artists, or Albums.
 
