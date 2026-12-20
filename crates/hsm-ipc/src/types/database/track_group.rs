@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::{EntitySource, ProviderId, ReleaseSummary, TrackDetails};
 
 /// The databse identifier for a `TrackGroup`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct TrackGroupId(pub u64);
 
 impl Display for TrackGroupId {

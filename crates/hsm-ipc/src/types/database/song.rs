@@ -8,7 +8,7 @@ use crate::{
 };
 
 /// The databse identifier for a `Song`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct SongId(pub u64);
 
 impl Display for SongId {

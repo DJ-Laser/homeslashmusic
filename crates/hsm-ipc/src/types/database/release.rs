@@ -8,7 +8,7 @@ use crate::{
 };
 
 /// The databse identifier for a `Release`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ReleaseId(pub u64);
 
 impl Display for ReleaseId {
@@ -38,7 +38,7 @@ pub struct ReleaseDetails {
     pub title: String,
     pub release_date: Option<String>,
     pub artists: ArtistCredit,
-    pub album: Option<IdAndName<AlbumId>>,
+    pub album: IdAndName<AlbumId>,
 
     /// Cannonical track count for this release.
     /// May or may not match the number of tracks in the preferred track group.
