@@ -2,7 +2,7 @@ use std::fmt::Display;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{EntitySource, ProviderId, ReleaseSummary, TrackId};
+use crate::{EntitySource, ProviderId, ReleaseSummary, TrackDetails};
 
 /// The databse identifier for a `TrackGroup`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -25,5 +25,5 @@ pub struct TrackGroupDetails {
     /// Cannonical track count for this track group.
     /// May or may not match the number of tracks.
     pub track_count: Option<u32>,
-    pub tracks: Vec<TrackId>,
+    pub tracks: Vec<TrackDetails>,
 }

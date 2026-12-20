@@ -114,9 +114,16 @@ define_requests! {
 
     GetTracks(Vec<TrackId>) -> Vec<TrackDetails>;
     GetTrackGroups(Vec<TrackGroupId>) -> Vec<TrackGroupDetails>;
-    GetSongs(Vec<SongId>) -> Vec<SongSummary>;
-    GetReleases(Vec<ReleaseId>) -> Vec<ReleaseSummary>;
-    GetAlbums(Vec<AlbumId>) -> Vec<AlbumSummary>;
-    GetArtists(Vec<ArtistId>) -> Vec<ArtistSummary>;
-    GetPlaylists(Vec<PlaylistId>) -> Vec<PlaylistSummary>;
+    GetSongs(Vec<SongId>) -> Vec<SongDetails>;
+    GetReleases(Vec<ReleaseId>) -> Vec<ReleaseDetails>;
+    GetAlbums(Vec<AlbumId>) -> Vec<AlbumDetails>;
+    GetArtists(Vec<ArtistId>) -> Vec<ArtistDetails>;
+    GetPlaylists(Vec<PlaylistId>) -> Vec<PlaylistDetails>;
+
+    GetSongPreferredTrack(SongId, Option<ProviderId>) -> Option<TrackDetails>;
+    GetSongPreferredTracks(Vec<SongId>, Option<ProviderId>) -> Vec<TrackDetails>;
+    GetReleasePreferredTrackGroup(ReleaseId, Option<ProviderId>) -> Option<TrackGroupDetails>;
+    GetReleasePreferredTrackGroups(Vec<ReleaseId>, Option<ProviderId>) -> Vec<TrackGroupDetails>;
+    GetAlbumPreferredTrackGroup(AlbumId, Option<ProviderId>) -> Option<TrackGroupDetails>;
+    GetAlbumPreferredTrackGroups(Vec<AlbumId>, Option<ProviderId>) -> Vec<TrackGroupDetails>;
 }

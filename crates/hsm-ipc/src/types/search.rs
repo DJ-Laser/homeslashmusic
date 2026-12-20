@@ -96,12 +96,12 @@ impl<F> FilterExpr<F> {
         Self::And(Vec::new())
     }
 
-    pub fn and(values: impl IntoIterator<Item = FilterExpr<F>>) -> Self {
-        Self::And(values.into_iter().collect())
+    pub fn and(values: impl IntoIterator<Item = impl Into<FilterExpr<F>>>) -> Self {
+        Self::And(values.into_iter().map(Into::into).collect())
     }
 
-    pub fn or(values: impl IntoIterator<Item = FilterExpr<F>>) -> Self {
-        Self::Or(values.into_iter().collect())
+    pub fn or(values: impl IntoIterator<Item = impl Into<FilterExpr<F>>>) -> Self {
+        Self::Or(values.into_iter().map(Into::into).collect())
     }
 }
 
@@ -119,6 +119,7 @@ impl<F> From<F> for FilterExpr<F> {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SearchPage<T> {
+    pub offset: u64,
     pub total_count: u64,
     pub items: Vec<T>,
 }

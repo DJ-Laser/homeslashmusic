@@ -73,6 +73,8 @@ search_query! {
     filter_key: SongFilterKey {
         TitleArtist(StringFilter),
         Title(StringFilter),
+        Release(StringFilter),
+        Album(StringFilter),
         Artist(StringFilter),
         Genre(StringFilter),
         Provider(ProviderFilter),
