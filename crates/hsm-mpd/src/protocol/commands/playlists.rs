@@ -12,7 +12,6 @@ use crate::{
         },
         commands::{CommandContext, CommandDispatchError},
         filters::FilterOp,
-        virtual_path::VirtualPath,
     },
     session::NonFatalSessionError,
     transport::SessionBuilder,
@@ -63,10 +62,10 @@ pub async fn load(
     mut ctx: CommandContext<'_, impl SessionBuilder>,
 ) -> Result<(), CommandDispatchError> {
     let params = ctx.args.params(1..=3)?;
-    let playlist = match VirtualPath::from_str(params[0]) {
-        Ok(VirtualPath::Playlist(playlist_id)) => InsertItem::Playlist(playlist_id),
-        _ => return Err(CommandError::no_such_playlist().into()),
-    };
+    let playlist = ctx
+        .session
+        .get_fs()
+        .lookup_playlist(params[0], CommandError::no_such_playlist)?;
 
     if let Some(songs) = params.get(1) {
         let songs = SongRange::from_str(songs)?;
@@ -91,7 +90,10 @@ pub async fn load(
 
     match ctx
         .session
-        .send(requests::LoadTracks(playlist, insert_position))
+        .send(requests::LoadItem(
+            InsertItem::Playlist(playlist),
+            insert_position,
+        ))
         .await
     {
         Ok(_) => (),

@@ -12,7 +12,7 @@ use smol::{
 };
 
 use crate::{
-    protocol::{ProtocolFeature, TagType},
+    protocol::{ProtocolFeature, TagType, VirtualFs},
     session::{
         SessionError, SharedSessionState,
         channels::ChannelMessage,
@@ -211,6 +211,10 @@ impl<R, W> ClientSession<R, W> {
                 std::future::pending::<!>().await
             };
         }
+    }
+
+    pub fn get_fs(&self) -> Arc<VirtualFs> {
+        self.shared_state.virtual_fs_cache.load_full()
     }
 }
 

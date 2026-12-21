@@ -39,9 +39,11 @@ async fn run(executor: &Arc<Executor<'static>>) -> Result<(), Error> {
     )));
 
     let event_listener = session_manager.events_listener().await?;
+    let virtual_fs_manager = session_manager.virtual_fs_manager().await?;
 
     (
         async { event_listener.read_events().await? },
+        async { virtual_fs_manager.run().await? },
         async {
             transport::serve(
                 transport::UnixSocket(transport::mpd_socket_path().to_owned()),

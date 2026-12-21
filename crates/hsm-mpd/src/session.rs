@@ -1,16 +1,22 @@
 mod channels;
 mod client;
 mod idle_events;
+mod virtual_fs;
 
 use std::{
     sync::{Arc, RwLock, atomic::AtomicU64},
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
+use arc_swap::ArcSwap;
 use hsm_ipc::client::{ClientError, nonblocking::Client};
 use thiserror::Error;
 
-use crate::{session::channels::ChannelManager, transport::SessionBuilder};
+use crate::{
+    protocol::VirtualFs,
+    session::{channels::ChannelManager, virtual_fs::VirtualFsManager},
+    transport::SessionBuilder,
+};
 
 pub use client::{ChannelError, ClientSession};
 pub use idle_events::{IdleEventListener, IdleSubsystem, SubsystemVersions};
@@ -47,6 +53,7 @@ struct SharedSessionState {
     pub started_at: Instant,
     pub last_db_update: AtomicU64,
     pub current_error_message: RwLock<String>,
+    pub virtual_fs_cache: ArcSwap<VirtualFs>,
     pub channel_manager: ChannelManager,
 }
 
@@ -71,6 +78,7 @@ impl<S: SessionBuilder> SessionManager<S> {
                 started_at: Instant::now(),
                 last_db_update: AtomicU64::new(now_secs),
                 current_error_message: RwLock::new(String::new()),
+                virtual_fs_cache: ArcSwap::new(Arc::new(VirtualFs::default())),
                 channel_manager: ChannelManager::new(notify_tx),
             }),
         }
@@ -90,6 +98,24 @@ impl<S: SessionBuilder> SessionManager<S> {
         Ok(IdleEventListener::new(
             connection,
             self.notify_tx.clone(),
+            self.shared_state.clone(),
+        ))
+    }
+
+    pub async fn virtual_fs_manager(
+        &self,
+    ) -> Result<VirtualFsManager<S::Reader, S::Writer>, SessionError> {
+        let (reader, writer) = self
+            .connection_builder
+            .connect()
+            .await
+            .map_err(ClientError::IoFailed)?;
+
+        let connection = Client::new(reader, writer);
+
+        Ok(VirtualFsManager::subscribe_new(
+            connection,
+            &self.notify_tx,
             self.shared_state.clone(),
         ))
     }

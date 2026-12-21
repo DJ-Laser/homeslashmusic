@@ -1,8 +1,6 @@
 use std::{io::Write as _, str::FromStr as _};
 
-use hsm_ipc::{
-    InsertItem, InsertPosition, QueuedTrackId, Request, client::BatchRequestBuilder, requests,
-};
+use hsm_ipc::{InsertPosition, QueuedTrackId, Request, client::BatchRequestBuilder, requests};
 
 use crate::{
     protocol::{
@@ -14,7 +12,7 @@ use crate::{
         commands::{CommandContext, CommandDispatchError},
         filters::FilterOp,
         resposnes::{write_queue_track, write_queue_track_file},
-        virtual_path::VirtualPath,
+        virtual_fs::VirtualFsRef,
     },
     session::NonFatalSessionError,
     transport::SessionBuilder,
@@ -30,20 +28,21 @@ async fn add_impl(
         return Err(not_found_error().into());
     };
 
-    let insert_item = match VirtualPath::from_str(path).map_err(|()| not_found_error())? {
-        VirtualPath::Song(song_id) => InsertItem::Song(song_id),
-        VirtualPath::Track(track_id)
-        | VirtualPath::TrackGroupTrack(_, track_id)
-        | VirtualPath::AlbumTrack(_, track_id)
-        | VirtualPath::ReleaseTrack(_, track_id) => InsertItem::Track(track_id),
-
-        VirtualPath::Album(album_id) if allow_directories => InsertItem::Album(album_id),
-        VirtualPath::Release(release_id) if allow_directories => InsertItem::Release(release_id),
-        VirtualPath::TrackGroup(track_group_id) if allow_directories => {
-            InsertItem::TrackGroup(track_group_id)
-        }
-
-        _ => return Err(not_found_error().into()),
+    let insert_items = if allow_directories {
+        ctx.session
+            .get_fs()
+            .lookup_path(path, &not_found_error)?
+            .filter_map_recursive(|node| match node {
+                VirtualFsRef::AudioFile(audio_file) => Some(audio_file.into()),
+                _ => None,
+            })
+    } else {
+        vec![
+            ctx.session
+                .get_fs()
+                .lookup_file(path, &not_found_error)?
+                .into(),
+        ]
     };
 
     let insert_position = if let Some(position) = params.get(1) {
@@ -62,7 +61,7 @@ async fn add_impl(
 
     let track_ids = ctx
         .session
-        .send(requests::LoadTracks(insert_item, insert_position))
+        .send(requests::LoadItems(insert_items, insert_position))
         .await
         .map_err(|error| match error.kind() {
             Some(NonFatalSessionError::NotFound) => CommandDispatchError::from(not_found_error()),

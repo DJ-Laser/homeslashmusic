@@ -4,7 +4,7 @@ mod commands;
 mod filters;
 mod resposnes;
 mod tokenizer;
-mod virtual_path;
+mod virtual_fs;
 
 use std::{fmt::Write as _, io};
 
@@ -18,6 +18,7 @@ use crate::{
 
 pub use args::ProtocolFeature;
 pub use filters::TagType;
+pub use virtual_fs::{VirtualFs, VirtualFsAudioFile};
 
 const MPD_GREETING: &str = "OK MPD 0.25.0\n";
 

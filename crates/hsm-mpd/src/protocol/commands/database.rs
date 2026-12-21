@@ -12,35 +12,29 @@ use crate::{
         },
         commands::{CommandContext, CommandDispatchError},
         filters::FilterOp,
-        virtual_path::VirtualPath,
     },
     transport::SessionBuilder,
 };
 
-async fn cover_art_impl(
-    ctx: &mut CommandContext<'_, impl SessionBuilder>,
-    not_found_error: impl FnOnce() -> CommandError,
-) -> Result<(), CommandDispatchError> {
-    let [uri, offset] = ctx.args.fixed_params()?;
-    let _ = VirtualPath::from_str(uri).map_err(|()| not_found_error())?;
-    let _ = parse_unsigned_int(offset)?;
-
-    Ok(())
-}
-
 pub async fn albumart(
     mut ctx: CommandContext<'_, impl SessionBuilder>,
 ) -> Result<(), CommandDispatchError> {
-    cover_art_impl(&mut ctx, || {
-        CommandError::new(ErrorKind::NoExist, "No file exists")
-    })
-    .await
+    let [_uri, _offset] = ctx.args.fixed_params()?;
+
+    Err(CommandError::new(ErrorKind::NoExist, "No file exists").into())
 }
 
 pub async fn readpicture(
     mut ctx: CommandContext<'_, impl SessionBuilder>,
 ) -> Result<(), CommandDispatchError> {
-    cover_art_impl(&mut ctx, CommandError::no_such_song).await
+    let [uri, offset] = ctx.args.fixed_params()?;
+    let _file = ctx
+        .session
+        .get_fs()
+        .lookup_file(uri, CommandError::no_such_song);
+    let _offset = parse_unsigned_int(offset)?;
+
+    Ok(())
 }
 
 pub async fn readcomments(
@@ -221,43 +215,50 @@ pub async fn list(
     Ok(())
 }
 
-async fn list_all_impl(
+async fn list_dir_impl(
     ctx: &mut CommandContext<'_, impl SessionBuilder>,
-    emit_metadata: bool,
+    recursive: bool,
+    allow_single_file: bool,
 ) -> Result<(), CommandDispatchError> {
     let params = ctx.args.params(0..=1)?;
-    let _ = emit_metadata;
+    let uri = params.first().map_or("/", |uri| uri);
 
-    let _path = match params.first().map(|s| s.trim_matches('/')) {
-        None | Some("") => VirtualPath::Root,
-        Some(uri) => VirtualPath::from_str(uri).map_err(|()| CommandError::no_such_directory())?,
-    };
+    let fs = ctx.session.get_fs();
+    let node = fs.lookup_path(uri, CommandError::no_such_directory)?;
+
+    todo!();
 
     Ok(())
 }
-
-pub async fn listall(
-    mut ctx: CommandContext<'_, impl SessionBuilder>,
+async fn list_metadata_impl(
+    ctx: &mut CommandContext<'_, impl SessionBuilder>,
+    recursive: bool,
 ) -> Result<(), CommandDispatchError> {
-    list_all_impl(&mut ctx, false).await
-}
-
-pub async fn listallinfo(
-    mut ctx: CommandContext<'_, impl SessionBuilder>,
-) -> Result<(), CommandDispatchError> {
-    list_all_impl(&mut ctx, true).await
-}
-
-pub async fn listfiles(
-    mut ctx: CommandContext<'_, impl SessionBuilder>,
-) -> Result<(), CommandDispatchError> {
-    list_all_impl(&mut ctx, false).await
+    todo!()
 }
 
 pub async fn lsinfo(
     mut ctx: CommandContext<'_, impl SessionBuilder>,
 ) -> Result<(), CommandDispatchError> {
-    list_all_impl(&mut ctx, true).await
+    list_metadata_impl(&mut ctx, false).await
+}
+
+pub async fn listall(
+    mut ctx: CommandContext<'_, impl SessionBuilder>,
+) -> Result<(), CommandDispatchError> {
+    list_dir_impl(&mut ctx, true, true).await
+}
+
+pub async fn listallinfo(
+    mut ctx: CommandContext<'_, impl SessionBuilder>,
+) -> Result<(), CommandDispatchError> {
+    list_metadata_impl(&mut ctx, true).await
+}
+
+pub async fn listfiles(
+    mut ctx: CommandContext<'_, impl SessionBuilder>,
+) -> Result<(), CommandDispatchError> {
+    list_dir_impl(&mut ctx, false, false).await
 }
 
 async fn update_impl(

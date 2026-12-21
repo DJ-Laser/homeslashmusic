@@ -165,4 +165,18 @@ impl CommandError {
             message: "sticker database is disabled".into(),
         }
     }
+
+    pub fn bad_absolute_path() -> Self {
+        Self {
+            kind: ErrorKind::Permission,
+            message: "Access to local files is not allowed".into(),
+        }
+    }
+
+    pub fn bad_relative_path() -> Self {
+        Self {
+            kind: ErrorKind::Arg,
+            message: "Bad relative path".into(),
+        }
+    }
 }

@@ -429,10 +429,6 @@ impl SongRange {
         self.len() == 0
     }
 
-    pub const fn contains(&self, i: usize) -> bool {
-        i >= self.start() && i < self.end()
-    }
-
     fn parse_range_val(s: &str) -> Result<usize, CommandError> {
         parse_int_arg(s, "Integer or range expected")
     }

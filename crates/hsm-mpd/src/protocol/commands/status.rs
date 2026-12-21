@@ -1,13 +1,6 @@
 use std::io::Write as _;
 
-use hsm_ipc::{
-    AlbumFilterKey, AlbumSearchQuery, LoopMode, ProviderFilter, SearchQuery as _, SearchSingleMode,
-    SingleMode, SongFilterKey, SongSearchQuery,
-};
-
-use hsm_ipc::{
-    ArtistFilterKey, ArtistSearchQuery, PlaybackState, client::BatchRequestBuilder, requests,
-};
+use hsm_ipc::{LoopMode, PlaybackState, SingleMode, client::BatchRequestBuilder, requests};
 
 use crate::{
     protocol::{
@@ -162,31 +155,12 @@ pub async fn stats(
 ) -> Result<(), CommandDispatchError> {
     let [] = ctx.args.fixed_params()?;
 
-    let mut batch = BatchRequestBuilder::new();
-    let artists = batch.push(requests::SearchArtists(
-        ArtistSearchQuery::new(ArtistFilterKey::Provider(ProviderFilter::Exists))
-            .with_limit(Some(0)),
-    ));
-    let albums = batch.push(requests::SearchAlbums(
-        AlbumSearchQuery::new(AlbumFilterKey::Provider(ProviderFilter::Exists))
-            .with_limit(Some(0))
-            .with_single_mode(SearchSingleMode::ExcludeAlbums),
-    ));
-    let songs = batch.push(requests::SearchSongs(
-        SongSearchQuery::new(SongFilterKey::Provider(ProviderFilter::Exists))
-            .with_limit(Some(0))
-            .with_single_mode(SearchSingleMode::ExcludeAlbums),
-    ));
+    let fs = ctx.session.get_fs();
 
-    let mut res = ctx.session.send(batch.parallel()).await?;
-    let artists = res.take(artists)?;
-    let albums = res.take(albums)?;
-    let songs = res.take(songs)?;
-
-    writeln!(ctx.writer, "artists: {}", artists.total_count)?;
-    writeln!(ctx.writer, "albums: {}", albums.total_count)?;
-    writeln!(ctx.writer, "songs: {}", songs.total_count)?;
-    writeln!(ctx.writer, "db_playtime: 0")?;
+    writeln!(ctx.writer, "artists: {}", fs.num_artists())?;
+    writeln!(ctx.writer, "albums: {}", fs.num_albums())?;
+    writeln!(ctx.writer, "songs: {}", fs.num_songs())?;
+    writeln!(ctx.writer, "db_playtime: {}", fs.total_song_duration_secs())?;
     writeln!(ctx.writer, "uptime: {}", ctx.session.uptime().as_secs())?;
     writeln!(ctx.writer, "db_update: {}", ctx.session.last_db_update())?;
     writeln!(ctx.writer, "playtime: 0")?;
