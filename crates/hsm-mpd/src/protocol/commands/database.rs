@@ -1,10 +1,14 @@
-use std::{io::Write as _, str::FromStr as _};
+use std::{
+    io::{self, Write as _},
+    ops::ControlFlow,
+    str::FromStr as _,
+};
 
 use hsm_ipc::{client::BatchRequestBuilder, requests};
 
 use crate::{
     protocol::{
-        TagType,
+        TagType, VirtualFsAudioFile,
         ack::{CommandError, ErrorKind},
         args::{
             parse_filter_args, parse_filter_group, parse_filter_position, parse_filter_sort,
@@ -12,6 +16,7 @@ use crate::{
         },
         commands::{CommandContext, CommandDispatchError},
         filters::FilterOp,
+        virtual_fs::VirtualFsRef,
     },
     transport::SessionBuilder,
 };
@@ -215,10 +220,11 @@ pub async fn list(
     Ok(())
 }
 
-async fn list_dir_impl(
+fn list_impl(
     ctx: &mut CommandContext<'_, impl SessionBuilder>,
-    recursive: bool,
-    allow_single_file: bool,
+    direct_children_only: bool,
+    prep_fn: Option<impl FnMut(VirtualFsRef<'_>)>,
+    mut write_fn: impl FnMut(&mut Vec<u8>, &str, VirtualFsRef<'_>) -> io::Result<()>,
 ) -> Result<(), CommandDispatchError> {
     let params = ctx.args.params(0..=1)?;
     let uri = params.first().map_or("/", |uri| uri);
@@ -226,15 +232,83 @@ async fn list_dir_impl(
     let fs = ctx.session.get_fs();
     let node = fs.lookup_path(uri, CommandError::no_such_directory)?;
 
-    todo!();
+    if let Some(prep_fn) = prep_fn {
+        if direct_children_only {
+            let VirtualFsRef::Directory(_) = node else {
+                return Err(CommandError::no_such_directory().into());
+            };
+
+            node.for_each_direct(prep_fn);
+        } else {
+            node.for_each_recursive(prep_fn);
+        }
+    }
+
+    let write_fn = |path: &str, node| {
+        write_fn(ctx.writer, path, node)
+            .map_or_else(ControlFlow::Break, |()| ControlFlow::Continue(()))
+    };
+
+    if direct_children_only {
+        let VirtualFsRef::Directory(_) = node else {
+            return Err(CommandError::no_such_directory().into());
+        };
+
+        node.for_direct_children_with_path(uri, write_fn)
+            .continue_ok()?;
+    } else {
+        node.for_each_with_path(uri, write_fn).continue_ok()?;
+    }
 
     Ok(())
 }
+
+async fn list_dir_impl(
+    ctx: &mut CommandContext<'_, impl SessionBuilder>,
+    direct_children_only: bool,
+) -> Result<(), CommandDispatchError> {
+    list_impl(
+        ctx,
+        direct_children_only,
+        None::<fn(VirtualFsRef<'_>)>,
+        |writer, path, node| match node {
+            VirtualFsRef::AudioFile(_) => writeln!(writer, "file: {path}"),
+            VirtualFsRef::Directory(_) => writeln!(writer, "directory: {path}"),
+            VirtualFsRef::PlaylistFile(_) => Ok(()),
+        },
+    )?;
+
+    Ok(())
+}
+
 async fn list_metadata_impl(
     ctx: &mut CommandContext<'_, impl SessionBuilder>,
-    recursive: bool,
+    direct_children_only: bool,
 ) -> Result<(), CommandDispatchError> {
-    todo!()
+    let mut song_ids = Vec::new();
+    let mut track_ids = Vec::new();
+
+    list_impl(
+        ctx,
+        direct_children_only,
+        Some(|node: VirtualFsRef<'_>| match node {
+            VirtualFsRef::AudioFile(VirtualFsAudioFile::Song(id)) => {
+                song_ids.push(id);
+            }
+            VirtualFsRef::AudioFile(VirtualFsAudioFile::Track(id)) => {
+                track_ids.push(id);
+            }
+
+            _ => {}
+        }),
+        |writer, path, node| match node {
+            VirtualFsRef::AudioFile(_) => writeln!(writer, "file: {path}"),
+            VirtualFsRef::Directory(_) => writeln!(writer, "directory: {path}"),
+            VirtualFsRef::PlaylistFile(_) => writeln!(writer, "playlist: {path}"),
+        },
+    )?;
+
+    Ok(())
 }
 
 pub async fn lsinfo(
@@ -246,7 +320,7 @@ pub async fn lsinfo(
 pub async fn listall(
     mut ctx: CommandContext<'_, impl SessionBuilder>,
 ) -> Result<(), CommandDispatchError> {
-    list_dir_impl(&mut ctx, true, true).await
+    list_dir_impl(&mut ctx, false).await
 }
 
 pub async fn listallinfo(
@@ -258,7 +332,7 @@ pub async fn listallinfo(
 pub async fn listfiles(
     mut ctx: CommandContext<'_, impl SessionBuilder>,
 ) -> Result<(), CommandDispatchError> {
-    list_dir_impl(&mut ctx, false, false).await
+    list_dir_impl(&mut ctx, true).await
 }
 
 async fn update_impl(
