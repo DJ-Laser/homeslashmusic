@@ -1,4 +1,4 @@
-use std::fmt::Display;
+use std::{fmt::Display, time::Duration};
 
 use serde::{Deserialize, Serialize};
 
@@ -44,4 +44,5 @@ pub struct QueuedTrack {
     pub queue_id: QueuedTrackId,
     pub track: Option<TrackDetails>,
     pub cached_source: EntitySource,
+    pub cached_length: Duration,
 }

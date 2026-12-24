@@ -85,7 +85,9 @@ pub fn generate_empty_metadata(track_id: QueuedTrackId) -> mpris_server::Metadat
 pub fn generate_metadata(queued_track: QueuedTrack) -> mpris_server::Metadata {
     let track_id = into_dbus_track_id(queued_track.queue_id);
 
-    let mut builder = mpris_server::Metadata::builder().trackid(track_id);
+    let mut builder = mpris_server::Metadata::builder()
+        .trackid(track_id)
+        .length(as_dbus_time(queued_track.cached_length));
 
     if let Some(url) = queued_track.cached_source.url {
         builder = builder.url(url);
@@ -98,7 +100,6 @@ pub fn generate_metadata(queued_track: QueuedTrack) -> mpris_server::Metadata {
     let song = track.song;
 
     builder = builder
-        .length(as_dbus_time(track.length))
         .title(song.title)
         .artist(song.artists.map(|artists| artists.text()))
         .genre(song.genres);

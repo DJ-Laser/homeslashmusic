@@ -369,6 +369,7 @@ impl DatabaseStore {
             insert_tracks.push(NewTrackListEntry {
                 db_id: id.into(),
                 location: track.location.clone(),
+                length: track.length,
                 replay_gain: track.replay_gain.clone(),
             });
 

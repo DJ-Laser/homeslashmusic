@@ -46,6 +46,7 @@ fn print_queue(client: &mut IpcClient) -> Result<(), crate::AppError> {
         queue_id,
         track,
         cached_source,
+        ..
     } in tracks
     {
         let title = track.map_or(cached_source.to_string(), |track| track.song.title);

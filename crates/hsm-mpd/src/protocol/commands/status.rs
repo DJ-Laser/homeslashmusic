@@ -128,13 +128,13 @@ pub async fn status(
                 ctx.writer,
                 "time: {}:{}",
                 current_position.as_secs(),
-                current.track.length.as_secs()
+                current.cached_length.as_secs()
             )?;
             writeln!(ctx.writer, "elapsed: {:.3}", current_position.as_secs_f64())?;
             writeln!(
                 ctx.writer,
                 "duration: {:.3}",
-                current.track.length.as_secs_f64()
+                current.cached_length.as_secs_f64()
             )?;
         }
     }

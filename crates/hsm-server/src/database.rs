@@ -223,6 +223,7 @@ impl DatabaseHandle {
                 .read_db(|db| db.get_track_details(queue_snapshot.db_id.into()))
                 .ok(),
             cached_source: queue_snapshot.location.into(),
+            cached_length: queue_snapshot.length,
         }
     }
 
@@ -238,6 +239,7 @@ impl DatabaseHandle {
                     .read_db(|db| db.get_track_details(queue_snapshot.db_id.into()))
                     .ok(),
                 cached_source: queue_snapshot.location.into(),
+                cached_length: queue_snapshot.length,
             });
         }
 

@@ -5,6 +5,7 @@ use std::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
+    time::Duration,
 };
 
 use hsm_ipc::{InsertPosition, QueuedTrackId};
@@ -21,6 +22,7 @@ use super::PlayerError;
 pub struct NewTrackListEntry {
     pub db_id: hsm_ipc::TrackId,
     pub location: TrackLocation,
+    pub length: Duration,
     pub replay_gain: ReplayGain,
 }
 
@@ -29,6 +31,7 @@ pub struct TrackListEntry {
     pub queue_id: QueuedTrackId,
     pub db_id: hsm_ipc::TrackId,
     pub location: TrackLocation,
+    pub length: Duration,
     pub replay_gain: ReplayGain,
     pub gain_factors: Arc<TrackGainFactors>,
 }
@@ -46,6 +49,7 @@ impl TrackListEntry {
             queue_id: self.queue_id,
             db_id: self.db_id,
             location: self.location.clone(),
+            length: self.length,
         }
     }
 }
@@ -61,6 +65,7 @@ pub struct QueuedTrackSnapshot {
     pub queue_id: QueuedTrackId,
     pub db_id: hsm_ipc::TrackId,
     pub location: TrackLocation,
+    pub length: Duration,
 }
 
 /// `track_list` and `shuffle_order` must always have the same `len()`.
@@ -130,6 +135,7 @@ impl TrackListInner {
                 queue_id: id,
                 db_id: track.db_id,
                 location: track.location,
+                length: track.length,
                 replay_gain: track.replay_gain,
                 gain_factors: Arc::new(TrackGainFactors::new(factor, max_factor)),
             };
