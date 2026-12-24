@@ -59,10 +59,13 @@ pub struct ReleaseData {
 
     /// The album this release is for.
     pub album: AlbumId,
+    /// Songs included in this release.
+    pub songs: Vec<SongId>,
 
     /// Name of the release.
     pub title: String,
     pub artists: ArtistCredit,
+    pub release_date: Option<String>,
 }
 
 impl DatabaseStore {
@@ -215,6 +218,74 @@ impl DatabaseStore {
                 true,
             );
         }
+    }
+
+    pub fn get_release_summary(
+        &self,
+        id: ReleaseId,
+    ) -> Result<hsm_ipc::ReleaseSummary, MissingDatabaseId> {
+        let release = self.get_release(id)?;
+        let album = self.get_album(release.album)?;
+
+        Ok(hsm_ipc::ReleaseSummary {
+            id: id.into(),
+            title: release.title.clone(),
+            release_date: release.release_date.clone(),
+            artists: release.artists.clone().into(),
+            album: hsm_ipc::IdAndName {
+                id: release.album.into(),
+                name: album.title.clone(),
+            },
+            track_count: u32::try_from(release.songs.len())
+                .ok()
+                .filter(|&count| count > 0),
+        })
+    }
+
+    pub fn get_release_details(
+        &self,
+        id: ReleaseId,
+    ) -> Result<hsm_ipc::ReleaseDetails, MissingDatabaseId> {
+        let release = self.get_release(id)?;
+        let album = self.get_album(release.album)?;
+
+        let track_groups = release.derived.track_groups().clone();
+        //TODO: Sort by preference
+
+        let songs = release
+            .songs
+            .iter()
+            .map(|&song_id| {
+                let song = self.get_song(song_id)?;
+                Ok(hsm_ipc::IdAndName {
+                    id: song_id.into(),
+                    name: song.title.clone(),
+                })
+            })
+            .collect::<Result<Vec<_>, MissingDatabaseId>>()?;
+
+        Ok(hsm_ipc::ReleaseDetails {
+            id: id.into(),
+            title: release.title.clone(),
+            release_date: release.release_date.clone(),
+            artists: release.artists.clone().into(),
+            album: hsm_ipc::IdAndName {
+                id: release.album.into(),
+                name: album.title.clone(),
+            },
+            track_count: u32::try_from(release.songs.len())
+                .ok()
+                .filter(|&count| count > 0),
+            track_groups: track_groups.into_iter().map(Into::into).collect(),
+            songs,
+            in_playlists: release
+                .derived
+                .in_playlists()
+                .iter()
+                .copied()
+                .map(Into::into)
+                .collect(),
+        })
     }
 }
 

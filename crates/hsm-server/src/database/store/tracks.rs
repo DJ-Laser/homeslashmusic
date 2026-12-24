@@ -224,6 +224,24 @@ impl DatabaseStore {
             );
         }
     }
+
+    pub fn get_track_details(
+        &self,
+        id: TrackId,
+    ) -> Result<hsm_ipc::TrackDetails, MissingDatabaseId> {
+        let track = self.get_track(id)?;
+
+        Ok(hsm_ipc::TrackDetails {
+            id: id.into(),
+            provider: track.provider.clone().into(),
+            source: track.location.clone().into(),
+            song: self.get_song_summary(track.song)?,
+            track_group: track.track_group.map(Into::into),
+            length: track.length,
+            track_number: track.track_number,
+            disc_number: track.disc_number,
+        })
+    }
 }
 
 impl Lookup {

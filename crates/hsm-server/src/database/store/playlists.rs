@@ -213,6 +213,80 @@ impl DatabaseStore {
             self.lookup.playlist.remove(&playlist.location);
         }
     }
+
+    pub fn get_playlist_summary(
+        &self,
+        id: PlaylistId,
+    ) -> Result<hsm_ipc::PlaylistSummary, MissingDatabaseId> {
+        let playlist = self.get_playlist(id)?;
+
+        Ok(hsm_ipc::PlaylistSummary {
+            id: id.into(),
+            provider: playlist.provider.clone().into(),
+            source: playlist.location.clone().into(),
+            title: playlist.title.clone(),
+            genres: playlist.genres.clone(),
+        })
+    }
+
+    pub fn get_playlist_details(
+        &self,
+        id: PlaylistId,
+    ) -> Result<hsm_ipc::PlaylistDetails, MissingDatabaseId> {
+        let playlist = self.get_playlist(id)?;
+
+        let entries = playlist
+            .entries
+            .iter()
+            .map(|entry| match *entry {
+                PlaylistEntry::Song(song_id) => {
+                    let song = self.get_song(song_id)?;
+                    Ok(hsm_ipc::PlaylistEntry::Song(hsm_ipc::IdAndName {
+                        id: song_id.into(),
+                        name: song.title.clone(),
+                    }))
+                }
+                PlaylistEntry::Release(release_id) => {
+                    let release = self.get_release(release_id)?;
+                    Ok(hsm_ipc::PlaylistEntry::Release(hsm_ipc::IdAndName {
+                        id: release_id.into(),
+                        name: release.title.clone(),
+                    }))
+                }
+                PlaylistEntry::Album(album_id) => {
+                    let album = self.get_album(album_id)?;
+                    Ok(hsm_ipc::PlaylistEntry::Album(hsm_ipc::IdAndName {
+                        id: album_id.into(),
+                        name: album.title.clone(),
+                    }))
+                }
+                PlaylistEntry::Playlist(playlist_id) => {
+                    let nested_playlist = self.get_playlist(playlist_id)?;
+                    Ok(hsm_ipc::PlaylistEntry::Playlist(hsm_ipc::IdAndName {
+                        id: playlist_id.into(),
+                        name: nested_playlist.title.clone(),
+                    }))
+                }
+            })
+            .collect::<Result<Vec<_>, MissingDatabaseId>>()?;
+
+        let in_playlists = playlist
+            .derived
+            .in_playlists()
+            .iter()
+            .map(|&parent_id| self.get_playlist_summary(parent_id))
+            .collect::<Result<Vec<_>, MissingDatabaseId>>()?;
+
+        Ok(hsm_ipc::PlaylistDetails {
+            id: id.into(),
+            provider: playlist.provider.clone().into(),
+            source: playlist.location.clone().into(),
+            title: playlist.title.clone(),
+            genres: playlist.genres.clone(),
+            entries,
+            in_playlists,
+        })
+    }
 }
 
 impl Lookup {

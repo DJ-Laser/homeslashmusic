@@ -41,9 +41,9 @@ async fn on_event(event: Event, server: &Server<MprisImpl>) -> Result<(), MprisS
                 .await?;
         }
         Event::Playback(PlaybackEvent::CurrentTrack(current_track)) => {
-            if let Some((current_track, position)) = current_track {
+            if let Some((current_track_id, position)) = current_track {
                 server
-                    .properties_changed([Property::Metadata(generate_metadata(current_track))])
+                    .properties_changed([Property::Metadata(generate_metadata(current_track_id))])
                     .await?;
 
                 if position != Duration::ZERO {
@@ -92,8 +92,10 @@ pub async fn run_mpris_server(handle: AppHandle) -> Result<(), MprisServerError>
     let server = Server::new_with_track_list(BUS_NAME_SUFFIX, MprisImpl::new(handle)).await?;
 
     loop {
-        let Ok(event) = event_rx.recv().await else {
-            break;
+        let event = match event_rx.recv().await {
+            Ok(event) => event,
+            Err(async_broadcast::RecvError::Closed) => break,
+            Err(async_broadcast::RecvError::Overflowed(_)) => continue,
         };
 
         if let Err(error) = on_event(event, &server).await {

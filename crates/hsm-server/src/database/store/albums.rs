@@ -59,9 +59,9 @@ pub struct AlbumData {
     /// The date this album was released.
     pub date: Option<String>,
     /// The genres associated with this album, sorted by relevance.
-    pub genres: Vec<String>,
-
     pub artists: ArtistCredit,
+    pub genres: Vec<String>,
+    pub first_release_date: Option<String>,
 }
 
 impl DatabaseStore {
@@ -138,6 +138,60 @@ impl DatabaseStore {
 
             Self::update_album_links(&mut self.artists, id, &album, true);
         }
+    }
+
+    pub fn get_album_summary(
+        &self,
+        id: AlbumId,
+    ) -> Result<hsm_ipc::AlbumSummary, MissingDatabaseId> {
+        let album = self.get_album(id)?;
+
+        Ok(hsm_ipc::AlbumSummary {
+            id: id.into(),
+            mbid: album.mbid.map(Into::into),
+            title: album.title.clone(),
+            first_release_date: album.first_release_date.clone(),
+            genres: album.genres.clone(),
+            artists: album.artists.clone().into(),
+        })
+    }
+
+    pub fn get_album_details(
+        &self,
+        id: AlbumId,
+    ) -> Result<hsm_ipc::AlbumDetails, MissingDatabaseId> {
+        let album = self.get_album(id)?;
+
+        let release_ids = album.derived.releases().clone();
+        //TODO: sort by preference
+
+        let releases = release_ids
+            .into_iter()
+            .map(|release_id| {
+                let release = self.get_release(release_id)?;
+                Ok(hsm_ipc::IdAndName {
+                    id: release_id.into(),
+                    name: release.title.clone(),
+                })
+            })
+            .collect::<Result<Vec<_>, MissingDatabaseId>>()?;
+
+        Ok(hsm_ipc::AlbumDetails {
+            id: id.into(),
+            mbid: album.mbid.map(Into::into),
+            title: album.title.clone(),
+            first_release_date: album.first_release_date.clone(),
+            genres: album.genres.clone(),
+            artists: album.artists.clone().into(),
+            releases,
+            in_playlists: album
+                .derived
+                .in_playlists()
+                .iter()
+                .copied()
+                .map(Into::into)
+                .collect(),
+        })
     }
 }
 

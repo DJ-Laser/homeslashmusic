@@ -7,7 +7,7 @@ use std::{
     },
 };
 
-use hsm_ipc::{InsertPosition, QueuedTrack, QueuedTrackId, QueuedTrackMetadata};
+use hsm_ipc::{InsertPosition, QueuedTrackId};
 use rand::{Rng, seq::SliceRandom as _};
 
 use crate::{
@@ -19,7 +19,6 @@ use super::PlayerError;
 
 #[derive(Debug, Clone)]
 pub struct InsertTrackData {
-    pub metadata: QueuedTrackMetadata,
     pub location: TrackLocation,
     pub replay_gain: ReplayGain,
 }
@@ -27,7 +26,6 @@ pub struct InsertTrackData {
 impl InsertTrackData {
     pub fn with_gain(self, gain_factors: Arc<TrackGainFactors>) -> ProcessedInsertTrackData {
         ProcessedInsertTrackData {
-            metadata: self.metadata,
             location: self.location,
             replay_gain: self.replay_gain,
             gain_factors,
@@ -36,7 +34,6 @@ impl InsertTrackData {
 }
 
 pub struct ProcessedInsertTrackData {
-    pub metadata: QueuedTrackMetadata,
     pub location: TrackLocation,
     pub replay_gain: ReplayGain,
     pub gain_factors: Arc<TrackGainFactors>,
@@ -46,7 +43,6 @@ impl ProcessedInsertTrackData {
     fn with_id(self, id: QueuedTrackId) -> PlayerTrackData {
         PlayerTrackData {
             id,
-            metadata: self.metadata,
             location: self.location,
             replay_gain: self.replay_gain,
             gain_factors: self.gain_factors,
@@ -57,19 +53,9 @@ impl ProcessedInsertTrackData {
 #[derive(Debug, Clone)]
 pub struct PlayerTrackData {
     pub id: QueuedTrackId,
-    pub metadata: QueuedTrackMetadata,
     pub location: TrackLocation,
     pub replay_gain: ReplayGain,
     pub gain_factors: Arc<TrackGainFactors>,
-}
-
-impl From<&PlayerTrackData> for QueuedTrack {
-    fn from(val: &PlayerTrackData) -> Self {
-        QueuedTrack {
-            id: val.id,
-            metadata: val.metadata.clone(),
-        }
-    }
 }
 
 impl PlayerTrackData {
@@ -263,9 +249,9 @@ impl TrackList {
         inner.get(index).map(|track| track.id)
     }
 
-    pub fn get_track_at(&self, index: usize) -> Option<QueuedTrack> {
+    pub fn get_track_at(&self, index: usize) -> Option<TrackLocation> {
         let inner = self.inner.lock().unwrap();
-        inner.get(index).map(Into::into)
+        inner.get(index).map(|track| track.location.clone())
     }
 
     pub fn get_queue_track(&self, index: usize) -> Option<QueueTrackData> {
@@ -320,10 +306,14 @@ impl TrackList {
         inner.track_list.iter().map(|track| track.id).collect()
     }
 
-    pub fn get_tracks(&self) -> Vec<QueuedTrack> {
+    pub fn get_tracks_locations(&self) -> Vec<TrackLocation> {
         let inner = self.inner.lock().unwrap();
 
-        inner.track_list.iter().map(Into::into).collect()
+        inner
+            .track_list
+            .iter()
+            .map(|track| track.location.clone())
+            .collect()
     }
 
     pub fn update_gain_factors(&self, mut calc: impl FnMut(&ReplayGain) -> (f32, f32)) {

@@ -82,26 +82,31 @@ pub fn generate_empty_metadata(track_id: QueuedTrackId) -> mpris_server::Metadat
     mpris_server::Metadata::builder().trackid(track_id).build()
 }
 
-pub fn generate_metadata(track: QueuedTrack) -> mpris_server::Metadata {
-    let track_id = into_dbus_track_id(track.id);
-    let track = track.metadata;
+pub fn generate_metadata(queued_track: QueuedTrack) -> mpris_server::Metadata {
+    let track_id = into_dbus_track_id(queued_track.queue_id);
+    let track = queued_track.track;
+    let song = track.song;
 
     let mut builder = mpris_server::Metadata::builder()
         .trackid(track_id)
-        .artist(track.artists.map(|artists| artists.text()))
-        .genre(track.genres);
+        .artist(song.artists.map(|artists| artists.text()))
+        .genre(song.genres);
 
-    builder = builder.title(track.title);
+    builder = builder.title(song.title);
 
-    if let Some(album) = track.album {
-        builder = builder.album(album);
+    if let Some(album) = queued_track.album {
+        builder = builder.album(album.album.name);
     }
 
     if let Some(track_number) = track.track_number {
         builder = builder.track_number(i32::try_from(track_number).unwrap_or(i32::MAX));
     }
 
-    if let Some(date) = track.date {
+    if let Some(disc_number) = track.disc_number {
+        builder = builder.disc_number(i32::try_from(disc_number).unwrap_or(i32::MAX));
+    }
+
+    if let Some(date) = song.first_release_date {
         builder = builder.content_created(date);
     }
 

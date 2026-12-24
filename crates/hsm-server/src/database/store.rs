@@ -3,7 +3,6 @@ mod artist_credit;
 mod artists;
 mod mbid;
 mod playlists;
-mod queue;
 mod releases;
 mod search;
 mod songs;
@@ -53,6 +52,7 @@ macro_rules! key_ipc_impls {
 key_ipc_impls!(TrackId);
 key_ipc_impls!(TrackGroupId);
 key_ipc_impls!(SongId);
+key_ipc_impls!(ReleaseId);
 key_ipc_impls!(AlbumId);
 key_ipc_impls!(ArtistId);
 key_ipc_impls!(PlaylistId);

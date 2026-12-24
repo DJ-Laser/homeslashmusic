@@ -186,6 +186,39 @@ impl DatabaseStore {
             );
         }
     }
+
+    pub fn get_track_group_details(
+        &self,
+        id: TrackGroupId,
+    ) -> Result<hsm_ipc::TrackGroupDetails, MissingDatabaseId> {
+        let track_group = self.get_track_group(id)?;
+        let release = self.get_release(track_group.release)?;
+
+        let mut tracks: Vec<hsm_ipc::TrackDetails> = track_group
+            .derived
+            .tracks()
+            .iter()
+            .map(|&track_id| self.get_track_details(track_id))
+            .collect::<Result<_, _>>()?;
+
+        tracks.sort_by_key(|track| {
+            (
+                track.disc_number.unwrap_or(u32::MAX),
+                track.track_number.unwrap_or(u32::MAX),
+            )
+        });
+
+        Ok(hsm_ipc::TrackGroupDetails {
+            id: id.into(),
+            provider: track_group.provider.clone().into(),
+            source: track_group.location.clone().into(),
+            release: self.get_release_summary(track_group.release)?,
+            track_count: u32::try_from(release.songs.len())
+                .ok()
+                .filter(|&count| count > 0),
+            tracks,
+        })
+    }
 }
 
 impl Lookup {

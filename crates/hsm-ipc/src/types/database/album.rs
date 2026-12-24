@@ -25,7 +25,7 @@ pub struct AlbumSummary {
     pub title: String,
     pub first_release_date: Option<String>,
     pub genres: Vec<String>,
-    pub artists: ArtistCredit,
+    pub artists: Option<ArtistCredit>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -36,7 +36,7 @@ pub struct AlbumDetails {
     pub title: String,
     pub first_release_date: Option<String>,
     pub genres: Vec<String>,
-    pub artists: ArtistCredit,
+    pub artists: Option<ArtistCredit>,
 
     /// Relases for this album, sorted by preference.
     pub releases: Vec<IdAndName<ReleaseId>>,

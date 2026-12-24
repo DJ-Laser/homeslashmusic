@@ -163,6 +163,80 @@ impl DatabaseStore {
             }
         }
     }
+
+    pub fn get_artist_summary(
+        &self,
+        id: ArtistId,
+    ) -> Result<hsm_ipc::ArtistSummary, MissingDatabaseId> {
+        let artist = self.get_artist(id)?;
+
+        Ok(hsm_ipc::ArtistSummary {
+            id: id.into(),
+            mbid: artist.mbid.map(Into::into),
+            sources: artist.locations.iter().cloned().map(Into::into).collect(),
+            name: artist.name.clone(),
+            sort_name: artist.sort_name.clone(),
+            genres: artist.genres.clone(),
+        })
+    }
+
+    pub fn get_artist_details(
+        &self,
+        id: ArtistId,
+    ) -> Result<hsm_ipc::ArtistDetails, MissingDatabaseId> {
+        let artist = self.get_artist(id)?;
+
+        let songs = artist
+            .derived
+            .songs()
+            .iter()
+            .map(|&song_id| {
+                let song = self.get_song(song_id)?;
+                Ok(hsm_ipc::IdAndName {
+                    id: song_id.into(),
+                    name: song.title.clone(),
+                })
+            })
+            .collect::<Result<Vec<_>, MissingDatabaseId>>()?;
+
+        let releases = artist
+            .derived
+            .releases()
+            .iter()
+            .map(|&release_id| {
+                let release = self.get_release(release_id)?;
+                Ok(hsm_ipc::IdAndName {
+                    id: release_id.into(),
+                    name: release.title.clone(),
+                })
+            })
+            .collect::<Result<Vec<_>, MissingDatabaseId>>()?;
+
+        let albums = artist
+            .derived
+            .albums()
+            .iter()
+            .map(|&album_id| {
+                let album = self.get_album(album_id)?;
+                Ok(hsm_ipc::IdAndName {
+                    id: album_id.into(),
+                    name: album.title.clone(),
+                })
+            })
+            .collect::<Result<Vec<_>, MissingDatabaseId>>()?;
+
+        Ok(hsm_ipc::ArtistDetails {
+            id: id.into(),
+            mbid: artist.mbid.map(Into::into),
+            sources: artist.locations.iter().cloned().map(Into::into).collect(),
+            name: artist.name.clone(),
+            sort_name: artist.sort_name.clone(),
+            genres: artist.genres.clone(),
+            songs,
+            releases,
+            albums,
+        })
+    }
 }
 
 impl Lookup {

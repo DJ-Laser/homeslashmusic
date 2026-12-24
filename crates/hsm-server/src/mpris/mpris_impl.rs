@@ -285,17 +285,17 @@ impl TrackListInterface for MprisImpl {
         &self,
         track_ids: Vec<mpris_server::TrackId>,
     ) -> fdo::Result<Vec<mpris_server::Metadata>> {
-        let track_ids = track_ids
+        let requested_track_ids = track_ids
             .iter()
             .map(from_real_dbus_track_id)
             .collect::<Result<Vec<QueuedTrackId>, _>>()?;
 
         let mut tracks = self.handle.player.get_tracks();
 
-        let metadata_list = track_ids
+        let metadata_list = requested_track_ids
             .into_iter()
             .map(
-                |track_id| match tracks.iter().position(|track| track.id == track_id) {
+                |track_id| match tracks.iter().position(|track| track.queue_id == track_id) {
                     Some(index) => {
                         let track = tracks.swap_remove(index);
                         generate_metadata(track)

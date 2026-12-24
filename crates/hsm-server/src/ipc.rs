@@ -8,8 +8,9 @@ use futures_concurrency::concurrent_stream::{ConcurrentStream as _, IntoConcurre
 use hsm_ipc::{
     AlbumDetails, AlbumSummary, ArtistDetails, ArtistSummary, InsertItemSummary, JobId, LoopMode,
     PlaybackState, PlaylistDetails, PlaylistSummary, ProviderId, QueuedTrack, QueuedTrackId,
-    SearchPage, SearchResult, SeekPosition, SingleMode, SongDetails, SongSummary, TrackDetails,
-    TrackGroupDetails, TrackGroupSummary, TrackSummary, requests, server::RequestHandler,
+    ReleaseDetails, SearchPage, SearchResult, SeekPosition, SingleMode, SongDetails, SongSummary,
+    TrackDetails, TrackGroupDetails, TrackGroupSummary, TrackSummary, requests,
+    server::RequestHandler,
 };
 use log::{error, info, warn};
 use smol::{
@@ -352,9 +353,15 @@ impl RequestHandler for AppHandle {
         Ok(())
     }
 
-    async fn handle_load_tracks(
+    async fn handle_load_item(
         &self,
-        requests::LoadTracks(item, position): requests::LoadTracks,
+        request: requests::LoadItem,
+    ) -> Result<Vec<QueuedTrackId>, hsm_ipc::ProtocolError> {
+    }
+
+    async fn handle_load_items(
+        &self,
+        request: requests::LoadItems,
     ) -> Result<Vec<QueuedTrackId>, hsm_ipc::ProtocolError> {
         let tracks = self
             .database
@@ -432,20 +439,6 @@ impl RequestHandler for AppHandle {
         Ok(self.database.search_insert_items(&query))
     }
 
-    async fn handle_search_tracks(
-        &self,
-        requests::SearchTracks(query): requests::SearchTracks,
-    ) -> Result<SearchPage<TrackSummary>, hsm_ipc::ProtocolError> {
-        Ok(self.database.search_tracks(&query))
-    }
-
-    async fn handle_search_track_groups(
-        &self,
-        requests::SearchTrackGroups(query): requests::SearchTrackGroups,
-    ) -> Result<SearchPage<TrackGroupSummary>, hsm_ipc::ProtocolError> {
-        Ok(self.database.search_track_groups(&query))
-    }
-
     async fn handle_search_songs(
         &self,
         requests::SearchSongs(query): requests::SearchSongs,
@@ -478,7 +471,7 @@ impl RequestHandler for AppHandle {
         &self,
         requests::GetTrack(id): requests::GetTrack,
     ) -> Result<TrackDetails, hsm_ipc::ProtocolError> {
-        let track = self.database.get_track(id)?;
+        let track = self.database.get_track(id.into())?;
 
         Ok(track)
     }
@@ -487,7 +480,7 @@ impl RequestHandler for AppHandle {
         &self,
         requests::GetTrackGroup(id): requests::GetTrackGroup,
     ) -> Result<TrackGroupDetails, hsm_ipc::ProtocolError> {
-        let track_group = self.database.get_track_group(id)?;
+        let track_group = self.database.get_track_group(id.into())?;
 
         Ok(track_group)
     }
@@ -496,16 +489,25 @@ impl RequestHandler for AppHandle {
         &self,
         requests::GetSong(id): requests::GetSong,
     ) -> Result<SongDetails, hsm_ipc::ProtocolError> {
-        let song = self.database.get_song(id)?;
+        let song = self.database.get_song(id.into())?;
 
         Ok(song)
+    }
+
+    async fn handle_get_release(
+        &self,
+        requests::GetRelease(id): requests::GetRelease,
+    ) -> Result<ReleaseDetails, hsm_ipc::ProtocolError> {
+        let release = self.database.get_release(id.into())?;
+
+        Ok(release)
     }
 
     async fn handle_get_album(
         &self,
         requests::GetAlbum(id): requests::GetAlbum,
     ) -> Result<AlbumDetails, hsm_ipc::ProtocolError> {
-        let album = self.database.get_album(id)?;
+        let album = self.database.get_album(id.into())?;
 
         Ok(album)
     }
@@ -514,7 +516,7 @@ impl RequestHandler for AppHandle {
         &self,
         requests::GetArtist(id): requests::GetArtist,
     ) -> Result<ArtistDetails, hsm_ipc::ProtocolError> {
-        let artist = self.database.get_artist(id)?;
+        let artist = self.database.get_artist(id.into())?;
 
         Ok(artist)
     }
@@ -523,8 +525,57 @@ impl RequestHandler for AppHandle {
         &self,
         requests::GetPlaylist(id): requests::GetPlaylist,
     ) -> Result<PlaylistDetails, hsm_ipc::ProtocolError> {
-        let playlist = self.database.get_playlist(id)?;
+        let playlist = self.database.get_playlist(id.into())?;
 
         Ok(playlist)
+    }
+
+    async fn handle_get_tracks(
+        &self,
+        requests::GetTracks(ids): requests::GetTracks,
+    ) -> Result<Vec<TrackDetails>, hsm_ipc::ProtocolError> {
+        Ok(self.database.get_tracks(ids))
+    }
+
+    async fn handle_get_track_groups(
+        &self,
+        requests::GetTrackGroups(ids): requests::GetTrackGroups,
+    ) -> Result<Vec<TrackGroupDetails>, hsm_ipc::ProtocolError> {
+        Ok(self.database.get_track_groups(ids))
+    }
+
+    async fn handle_get_songs(
+        &self,
+        requests::GetSongs(ids): requests::GetSongs,
+    ) -> Result<Vec<SongDetails>, hsm_ipc::ProtocolError> {
+        Ok(self.database.get_songs(ids))
+    }
+
+    async fn handle_get_releases(
+        &self,
+        requests::GetReleases(ids): requests::GetReleases,
+    ) -> Result<Vec<ReleaseDetails>, hsm_ipc::ProtocolError> {
+        Ok(self.database.get_releases(ids))
+    }
+
+    async fn handle_get_albums(
+        &self,
+        requests::GetAlbums(ids): requests::GetAlbums,
+    ) -> Result<Vec<AlbumDetails>, hsm_ipc::ProtocolError> {
+        Ok(self.database.get_albums(ids))
+    }
+
+    async fn handle_get_artists(
+        &self,
+        requests::GetArtists(ids): requests::GetArtists,
+    ) -> Result<Vec<ArtistDetails>, hsm_ipc::ProtocolError> {
+        Ok(self.database.get_artists(ids))
+    }
+
+    async fn handle_get_playlists(
+        &self,
+        requests::GetPlaylists(ids): requests::GetPlaylists,
+    ) -> Result<Vec<PlaylistDetails>, hsm_ipc::ProtocolError> {
+        Ok(self.database.get_playlists(ids))
     }
 }

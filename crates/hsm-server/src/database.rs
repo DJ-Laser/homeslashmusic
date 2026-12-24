@@ -209,6 +209,13 @@ impl DatabaseHandle {
         self.read_db(|db| db.get_song_details(id.into()))
     }
 
+    pub fn get_release(
+        &self,
+        id: hsm_ipc::ReleaseId,
+    ) -> Result<hsm_ipc::ReleaseDetails, MissingDatabaseId> {
+        self.read_db(|db| db.get_release_details(id.into()))
+    }
+
     pub fn get_album(
         &self,
         id: hsm_ipc::AlbumId,
@@ -229,6 +236,82 @@ impl DatabaseHandle {
     ) -> Result<hsm_ipc::PlaylistDetails, MissingDatabaseId> {
         self.read_db(|db| db.get_playlist_details(id.into()))
     }
+    pub fn get_tracks(
+        &self,
+        ids: impl IntoIterator<Item = hsm_ipc::TrackId>,
+    ) -> Vec<hsm_ipc::TrackDetails> {
+        self.read_db(|db| {
+            ids.into_iter()
+                .filter_map(|id| db.get_track_details(id.into()).ok())
+                .collect()
+        })
+    }
+
+    pub fn get_track_groups(
+        &self,
+        ids: impl IntoIterator<Item = hsm_ipc::TrackGroupId>,
+    ) -> Vec<hsm_ipc::TrackGroupDetails> {
+        self.read_db(|db| {
+            ids.into_iter()
+                .filter_map(|id| db.get_track_group_details(id.into()).ok())
+                .collect()
+        })
+    }
+
+    pub fn get_songs(
+        &self,
+        ids: impl IntoIterator<Item = hsm_ipc::SongId>,
+    ) -> Vec<hsm_ipc::SongDetails> {
+        self.read_db(|db| {
+            ids.into_iter()
+                .filter_map(|id| db.get_song_details(id.into()).ok())
+                .collect()
+        })
+    }
+
+    pub fn get_releases(
+        &self,
+        ids: impl IntoIterator<Item = hsm_ipc::ReleaseId>,
+    ) -> Vec<hsm_ipc::ReleaseDetails> {
+        self.read_db(|db| {
+            ids.into_iter()
+                .filter_map(|id| db.get_release_details(id.into()).ok())
+                .collect()
+        })
+    }
+
+    pub fn get_albums(
+        &self,
+        ids: impl IntoIterator<Item = hsm_ipc::AlbumId>,
+    ) -> Vec<hsm_ipc::AlbumDetails> {
+        self.read_db(|db| {
+            ids.into_iter()
+                .filter_map(|id| db.get_album_details(id.into()).ok())
+                .collect()
+        })
+    }
+
+    pub fn get_artists(
+        &self,
+        ids: impl IntoIterator<Item = hsm_ipc::ArtistId>,
+    ) -> Vec<hsm_ipc::ArtistDetails> {
+        self.read_db(|db| {
+            ids.into_iter()
+                .filter_map(|id| db.get_artist_details(id.into()).ok())
+                .collect()
+        })
+    }
+
+    pub fn get_playlists(
+        &self,
+        ids: impl IntoIterator<Item = hsm_ipc::PlaylistId>,
+    ) -> Vec<hsm_ipc::PlaylistDetails> {
+        self.read_db(|db| {
+            ids.into_iter()
+                .filter_map(|id| db.get_playlist_details(id.into()).ok())
+                .collect()
+        })
+    }
 
     pub fn search_general(
         &self,
@@ -242,20 +325,6 @@ impl DatabaseHandle {
         query: &hsm_ipc::InsertItemSearchQuery,
     ) -> hsm_ipc::SearchPage<hsm_ipc::InsertItemSummary> {
         self.read_db(|db| db.search_insert_items(query))
-    }
-
-    pub fn search_tracks(
-        &self,
-        query: &hsm_ipc::TrackSearchQuery,
-    ) -> hsm_ipc::SearchPage<hsm_ipc::TrackSummary> {
-        self.read_db(|db| db.search_tracks(query))
-    }
-
-    pub fn search_track_groups(
-        &self,
-        query: &hsm_ipc::TrackGroupSearchQuery,
-    ) -> hsm_ipc::SearchPage<hsm_ipc::TrackGroupSummary> {
-        self.read_db(|db| db.search_track_groups(query))
     }
 
     pub fn search_songs(
@@ -348,4 +417,10 @@ pub async fn load_or_init_database(
     };
 
     Ok(handle)
+}
+
+impl DatabaseStore {
+    pub fn check_integrity(&self) {
+        todo!()
+    }
 }

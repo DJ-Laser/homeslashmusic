@@ -83,7 +83,7 @@ pub struct SongData {
     /// The length of this song.
     pub length: Option<Duration>,
     /// The date this song was released.
-    pub date: Option<String>,
+    pub first_release_date: Option<String>,
 
     pub artists: ArtistCredit,
 
@@ -271,6 +271,80 @@ impl DatabaseStore {
 
             Self::update_song_links(&mut self.artists, id, &song, true);
         }
+    }
+
+    pub fn get_song_summary(&self, id: SongId) -> Result<hsm_ipc::SongSummary, MissingDatabaseId> {
+        let song = self.get_song(id)?;
+
+        Ok(hsm_ipc::SongSummary {
+            id: id.into(),
+            mbid: song.mbid.map(Into::into),
+            title: song.title.clone(),
+            length: song.length,
+            first_release_date: song.first_release_date.clone(),
+            artists: song.artists.clone().into(),
+            genres: song.genres.clone(),
+        })
+    }
+
+    pub fn get_song_details(&self, id: SongId) -> Result<hsm_ipc::SongDetails, MissingDatabaseId> {
+        let song = self.get_song(id)?;
+        let tracks = song.derived.tracks().clone();
+        //TODO: sort by preference
+
+        Ok(hsm_ipc::SongDetails {
+            id: id.into(),
+            mbid: song.mbid.map(Into::into),
+            title: song.title.clone(),
+            length: song.length,
+            first_release_date: song.first_release_date.clone(),
+            artists: song.artists.clone().into(),
+            genres: song.genres.clone(),
+
+            tracks: tracks.into_iter().map(Into::into).collect(),
+            in_releases: song
+                .derived
+                .in_releases()
+                .iter()
+                .copied()
+                .map(Into::into)
+                .collect(),
+            in_albums: song
+                .derived
+                .in_albums()
+                .iter()
+                .copied()
+                .map(Into::into)
+                .collect(),
+            relationships: song
+                .relationships
+                .iter()
+                .map(|(rel, ids)| {
+                    (
+                        rel.clone().into(),
+                        ids.iter().copied().map(Into::into).collect(),
+                    )
+                })
+                .collect(),
+            related_to: song
+                .derived
+                .related_to()
+                .iter()
+                .map(|(rel, ids)| {
+                    (
+                        rel.clone().into(),
+                        ids.iter().copied().map(Into::into).collect(),
+                    )
+                })
+                .collect(),
+            in_playlists: song
+                .derived
+                .in_playlists()
+                .iter()
+                .copied()
+                .map(Into::into)
+                .collect(),
+        })
     }
 }
 
