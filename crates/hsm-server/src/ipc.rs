@@ -9,8 +9,7 @@ use hsm_ipc::{
     AlbumDetails, AlbumSummary, ArtistDetails, ArtistSummary, InsertItemSummary, JobId, LoopMode,
     PlaybackState, PlaylistDetails, PlaylistSummary, ProviderId, QueuedTrack, QueuedTrackId,
     ReleaseDetails, SearchPage, SearchResult, SeekPosition, SingleMode, SongDetails, SongSummary,
-    TrackDetails, TrackGroupDetails, TrackGroupSummary, TrackSummary, requests,
-    server::RequestHandler,
+    TrackDetails, TrackGroupDetails, requests, server::RequestHandler,
 };
 use log::{error, info, warn};
 use smol::{
@@ -20,7 +19,11 @@ use smol::{
 };
 use thiserror::Error;
 
-use crate::{AppHandle, audio::PlayerError, database::MissingDatabaseId};
+use crate::{
+    AppHandle,
+    audio::PlayerError,
+    database::{InsertItemError, MissingDatabaseId},
+};
 
 #[derive(Debug, Error)]
 pub enum IpcServerError {
@@ -122,6 +125,20 @@ impl From<PlayerError> for hsm_ipc::ProtocolError {
     }
 }
 
+impl From<InsertItemError> for hsm_ipc::ProtocolError {
+    fn from(value: InsertItemError) -> Self {
+        match value {
+            InsertItemError::Missing(_) => hsm_ipc::ProtocolError::NotFound(value.to_string()),
+            InsertItemError::SongNoTracks(_)
+            | InsertItemError::ReleaseNoTrackGroups(_)
+            | InsertItemError::AlbumNoTrackGroups(_)
+            | InsertItemError::PlaylistsUnsupported => {
+                hsm_ipc::ProtocolError::Arguments(value.to_string())
+            }
+        }
+    }
+}
+
 impl From<MissingDatabaseId> for hsm_ipc::ProtocolError {
     fn from(value: MissingDatabaseId) -> Self {
         hsm_ipc::ProtocolError::NotFound(value.to_string())
@@ -188,9 +205,11 @@ impl RequestHandler for AppHandle {
         &self,
         _request: requests::GetCurrentQueuedTrack,
     ) -> Result<Option<QueuedTrack>, hsm_ipc::ProtocolError> {
-        let current_track = self.player.current_track();
+        let Some(current_track) = self.player.current_track() else {
+            return Ok(None);
+        };
 
-        Ok(current_track)
+        Ok(Some(self.database.get_queue_track(current_track)))
     }
 
     async fn handle_get_current_queued_track_id(
@@ -330,19 +349,16 @@ impl RequestHandler for AppHandle {
         &self,
         _request: requests::GetQueuedTracks,
     ) -> Result<Vec<QueuedTrack>, hsm_ipc::ProtocolError> {
-        let tracks = self.player.get_tracks();
+        let queue_tracks = self.player.get_tracks();
 
-        Ok(tracks)
+        Ok(self.database.get_queue_tracks(queue_tracks))
     }
 
     async fn handle_get_queued_track_ids(
         &self,
         _request: requests::GetQueuedTrackIds,
     ) -> Result<Vec<QueuedTrackId>, hsm_ipc::ProtocolError> {
-        let tracks = self.player.get_tracks();
-        let track_ids = tracks.into_iter().map(|track| track.id).collect();
-
-        Ok(track_ids)
+        Ok(self.player.get_track_ids())
     }
 
     async fn handle_clear_queue(
@@ -355,20 +371,28 @@ impl RequestHandler for AppHandle {
 
     async fn handle_load_item(
         &self,
-        request: requests::LoadItem,
+        requests::LoadItem(item, position): requests::LoadItem,
     ) -> Result<Vec<QueuedTrackId>, hsm_ipc::ProtocolError> {
+        let insert_tracks = self.database.get_insert_tracks_single(item)?;
+
+        let queued_ids = self
+            .player
+            .insert_tracks(position, insert_tracks, false)
+            .await?;
+
+        Ok(queued_ids)
     }
 
     async fn handle_load_items(
         &self,
-        request: requests::LoadItems,
+        requests::LoadItems(items, position): requests::LoadItems,
     ) -> Result<Vec<QueuedTrackId>, hsm_ipc::ProtocolError> {
-        let tracks = self
-            .database
-            .read_db(|db| db.queue_insertion(&item))
-            .map_err(|error| hsm_ipc::ProtocolError::NotFound(error.to_string()))?;
+        let insert_tracks = self.database.get_insert_tracks(items);
 
-        let queued_ids = self.player.insert_tracks(position, tracks, false).await?;
+        let queued_ids = self
+            .player
+            .insert_tracks(position, insert_tracks, false)
+            .await?;
 
         Ok(queued_ids)
     }

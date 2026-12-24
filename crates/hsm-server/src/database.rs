@@ -12,12 +12,13 @@ use std::{
     },
 };
 
-use hsm_ipc::JobId;
+use hsm_ipc::{JobId, QueuedTrack};
 use log::{error, info, warn};
 use smol::{Executor, Task, channel};
 use thiserror::Error;
 
 use crate::{
+    audio::{NewTrackListEntry, QueuedTrackSnapshot},
     config::database::DatabaseConfig,
     database::{
         persistence::{AutosaveTask, SaveDbError, load_db, save_db, start_autosave_task},
@@ -27,7 +28,7 @@ use crate::{
 
 pub use persistence::LoadDbError;
 pub use sources::TrackLocation;
-pub use store::{MissingDatabaseId, ReplayGain};
+pub use store::{InsertItemError, MissingDatabaseId, ReplayGain};
 
 #[derive(Debug, Error)]
 pub enum ReloadConfigError {
@@ -64,7 +65,7 @@ impl DatabaseHandle {
         f(&self.0.state.read().unwrap().config)
     }
 
-    pub fn read_db<F, R>(&self, f: F) -> R
+    fn read_db<F, R>(&self, f: F) -> R
     where
         F: FnOnce(&DatabaseStore) -> R,
     {
@@ -191,6 +192,58 @@ impl DatabaseHandle {
         self.0.active_jobs.lock().unwrap().iter().cloned().collect()
     }
 
+    pub fn get_insert_tracks_single(
+        &self,
+        item: hsm_ipc::InsertItem,
+    ) -> Result<Vec<NewTrackListEntry>, InsertItemError> {
+        let mut insert_tracks = Vec::new();
+        self.read_db(|db| db.get_insert_tracks(&item, &mut insert_tracks))?;
+
+        Ok(insert_tracks)
+    }
+
+    pub fn get_insert_tracks(
+        &self,
+        items: impl IntoIterator<Item = hsm_ipc::InsertItem>,
+    ) -> Vec<NewTrackListEntry> {
+        let mut insert_tracks = Vec::new();
+        self.read_db(|db| {
+            for item in items {
+                db.get_insert_tracks(&item, &mut insert_tracks);
+            }
+        });
+
+        insert_tracks
+    }
+
+    pub fn get_queue_track(&self, queue_snapshot: QueuedTrackSnapshot) -> QueuedTrack {
+        QueuedTrack {
+            queue_id: queue_snapshot.queue_id,
+            track: self
+                .read_db(|db| db.get_track_details(queue_snapshot.db_id.into()))
+                .ok(),
+            cached_source: queue_snapshot.location.into(),
+        }
+    }
+
+    pub fn get_queue_tracks(
+        &self,
+        queue_snapshots: impl IntoIterator<Item = QueuedTrackSnapshot>,
+    ) -> Vec<QueuedTrack> {
+        let mut queue_tracks = Vec::new();
+        for queue_snapshot in queue_snapshots {
+            queue_tracks.push(QueuedTrack {
+                queue_id: queue_snapshot.queue_id,
+                track: self
+                    .read_db(|db| db.get_track_details(queue_snapshot.db_id.into()))
+                    .ok(),
+                cached_source: queue_snapshot.location.into(),
+            });
+        }
+
+        queue_tracks
+    }
+
     pub fn get_track(
         &self,
         id: hsm_ipc::TrackId,
@@ -236,6 +289,7 @@ impl DatabaseHandle {
     ) -> Result<hsm_ipc::PlaylistDetails, MissingDatabaseId> {
         self.read_db(|db| db.get_playlist_details(id.into()))
     }
+
     pub fn get_tracks(
         &self,
         ids: impl IntoIterator<Item = hsm_ipc::TrackId>,

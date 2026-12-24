@@ -3,7 +3,7 @@ use std::fmt::Display;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AlbumId, IdAndName, PlaylistId, ReleaseId, SongId, TrackDetails, TrackGroupId, TrackId,
+    AlbumId, EntitySource, PlaylistId, ReleaseId, SongId, TrackDetails, TrackGroupId, TrackId,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -42,12 +42,6 @@ impl Display for QueuedTrackId {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct QueuedTrack {
     pub queue_id: QueuedTrackId,
-    pub track: TrackDetails,
-    pub album: Option<QueuedTrackAlbum>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct QueuedTrackAlbum {
-    pub release: IdAndName<ReleaseId>,
-    pub album: IdAndName<AlbumId>,
+    pub track: Option<TrackDetails>,
+    pub cached_source: EntitySource,
 }

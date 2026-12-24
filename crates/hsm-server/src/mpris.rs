@@ -26,7 +26,11 @@ pub const BUS_NAME_SUFFIX: &str = "dev.djlaser.HomeSlashMusic-debug";
 #[cfg(not(debug_assertions))]
 pub const BUS_NAME_SUFFIX: &str = "dev.djlaser.HomeSlashMusic";
 
-async fn on_event(event: Event, server: &Server<MprisImpl>) -> Result<(), MprisServerError> {
+async fn on_event(
+    handle: &AppHandle,
+    event: Event,
+    server: &Server<MprisImpl>,
+) -> Result<(), MprisServerError> {
     match event {
         Event::Playback(PlaybackEvent::PlaybackState(playback_state)) => {
             server
@@ -41,9 +45,13 @@ async fn on_event(event: Event, server: &Server<MprisImpl>) -> Result<(), MprisS
                 .await?;
         }
         Event::Playback(PlaybackEvent::CurrentTrack(current_track)) => {
-            if let Some((current_track_id, position)) = current_track {
+            if let Some((current_track_id, position)) = current_track
+                && let Some(queue_snapshot) = handle.player.get_track_by_id(current_track_id)
+            {
+                let track = handle.database.get_queue_track(queue_snapshot);
+
                 server
-                    .properties_changed([Property::Metadata(generate_metadata(current_track_id))])
+                    .properties_changed([Property::Metadata(generate_metadata(track))])
                     .await?;
 
                 if position != Duration::ZERO {
@@ -89,7 +97,8 @@ async fn on_event(event: Event, server: &Server<MprisImpl>) -> Result<(), MprisS
 pub async fn run_mpris_server(handle: AppHandle) -> Result<(), MprisServerError> {
     let mut event_rx = handle.subscribe();
 
-    let server = Server::new_with_track_list(BUS_NAME_SUFFIX, MprisImpl::new(handle)).await?;
+    let server =
+        Server::new_with_track_list(BUS_NAME_SUFFIX, MprisImpl::new(handle.clone())).await?;
 
     loop {
         let event = match event_rx.recv().await {
@@ -98,7 +107,7 @@ pub async fn run_mpris_server(handle: AppHandle) -> Result<(), MprisServerError>
             Err(async_broadcast::RecvError::Overflowed(_)) => continue,
         };
 
-        if let Err(error) = on_event(event, &server).await {
+        if let Err(error) = on_event(&handle, event, &server).await {
             error!("Error while handling mpris server event: {error}");
         }
     }

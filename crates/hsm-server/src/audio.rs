@@ -11,10 +11,11 @@ use log::info;
 use smol::channel;
 use thiserror::Error;
 
-pub use player::{Player, PlayerError};
-pub use track_list::InsertTrackData;
-
 use crate::config::player::PlayerConfig;
+
+pub use player::{Player, PlayerError};
+pub use track_list::NewTrackListEntry;
+pub use track_list::QueuedTrackSnapshot;
 
 #[derive(Debug, Error)]
 pub enum AudioServerError {

@@ -221,7 +221,7 @@ impl PlayerInterface for MprisImpl {
 
     async fn metadata(&self) -> fdo::Result<mpris_server::Metadata> {
         let metadata = match self.handle.player.current_track() {
-            Some(track) => generate_metadata(track),
+            Some(track) => generate_metadata(self.handle.database.get_queue_track(track)),
             None => mpris_server::Metadata::builder()
                 .trackid(mpris_server::TrackId::NO_TRACK)
                 .build(),
@@ -290,7 +290,10 @@ impl TrackListInterface for MprisImpl {
             .map(from_real_dbus_track_id)
             .collect::<Result<Vec<QueuedTrackId>, _>>()?;
 
-        let mut tracks = self.handle.player.get_tracks();
+        let mut tracks = self
+            .handle
+            .database
+            .get_queue_tracks(self.handle.player.get_tracks());
 
         let metadata_list = requested_track_ids
             .into_iter()

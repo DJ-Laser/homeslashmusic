@@ -54,6 +54,18 @@ pub struct EntitySource {
     pub url: Option<String>,
 }
 
+impl Display for EntitySource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self { source_name, url } = self;
+
+        if let Some(url) = url {
+            writeln!(f, "{source_name}: {url}")
+        } else {
+            writeln!(f, "{source_name}")
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct MusicBrainzId(uuid::Uuid);

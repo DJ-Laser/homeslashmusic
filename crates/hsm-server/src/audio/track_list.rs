@@ -18,65 +18,55 @@ use crate::{
 use super::PlayerError;
 
 #[derive(Debug, Clone)]
-pub struct InsertTrackData {
+pub struct NewTrackListEntry {
+    pub db_id: hsm_ipc::TrackId,
     pub location: TrackLocation,
     pub replay_gain: ReplayGain,
-}
-
-impl InsertTrackData {
-    pub fn with_gain(self, gain_factors: Arc<TrackGainFactors>) -> ProcessedInsertTrackData {
-        ProcessedInsertTrackData {
-            location: self.location,
-            replay_gain: self.replay_gain,
-            gain_factors,
-        }
-    }
-}
-
-pub struct ProcessedInsertTrackData {
-    pub location: TrackLocation,
-    pub replay_gain: ReplayGain,
-    pub gain_factors: Arc<TrackGainFactors>,
-}
-
-impl ProcessedInsertTrackData {
-    fn with_id(self, id: QueuedTrackId) -> PlayerTrackData {
-        PlayerTrackData {
-            id,
-            location: self.location,
-            replay_gain: self.replay_gain,
-            gain_factors: self.gain_factors,
-        }
-    }
 }
 
 #[derive(Debug, Clone)]
-pub struct PlayerTrackData {
-    pub id: QueuedTrackId,
+pub struct TrackListEntry {
+    pub queue_id: QueuedTrackId,
+    pub db_id: hsm_ipc::TrackId,
     pub location: TrackLocation,
     pub replay_gain: ReplayGain,
     pub gain_factors: Arc<TrackGainFactors>,
 }
 
-impl PlayerTrackData {
-    fn clone_queue_data(&self) -> QueueTrackData {
-        QueueTrackData {
+impl TrackListEntry {
+    fn clone_audio_data(&self) -> TrackAudioData {
+        TrackAudioData {
             location: self.location.clone(),
             gain_factors: self.gain_factors.clone(),
         }
     }
+
+    fn clone_snapshot(&self) -> QueuedTrackSnapshot {
+        QueuedTrackSnapshot {
+            queue_id: self.queue_id,
+            db_id: self.db_id,
+            location: self.location.clone(),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
-pub struct QueueTrackData {
+pub struct TrackAudioData {
     pub location: TrackLocation,
     pub gain_factors: Arc<TrackGainFactors>,
+}
+
+#[derive(Debug, Clone)]
+pub struct QueuedTrackSnapshot {
+    pub queue_id: QueuedTrackId,
+    pub db_id: hsm_ipc::TrackId,
+    pub location: TrackLocation,
 }
 
 /// `track_list` and `shuffle_order` must always have the same `len()`.
 #[derive(Debug)]
 struct TrackListInner {
-    track_list: Vec<PlayerTrackData>,
+    track_list: Vec<TrackListEntry>,
     shuffled_track_indicies: Vec<usize>,
     next_track_id: u64,
 }
@@ -121,19 +111,28 @@ impl TrackListInner {
     /// Returns the ids assigned to the inserted tracks.
     /// Does not insert shuffle indicies, instead returns an iterator of shuffle indicies to insert.
     /// These indicies must be added into `shuffled_track_indicies` before calling any other method.
-    pub fn insert_tracks(
+    pub fn insert_tracks<F: FnMut(&ReplayGain) -> (f32, f32)>(
         &mut self,
         index: usize,
-        tracks: Vec<ProcessedInsertTrackData>,
-    ) -> (Vec<QueuedTrackId>, impl Iterator<Item = usize> + use<>) {
+        tracks: Vec<NewTrackListEntry>,
+        mut calc_replay_gain: F,
+    ) -> (Vec<QueuedTrackId>, impl Iterator<Item = usize> + use<F>) {
         self.assert_track_len_match();
 
         let num_tracks = tracks.len();
         let mut inserted_ids = Vec::with_capacity(num_tracks);
 
         let track_instances = tracks.into_iter().map(|track| {
+            let (factor, max_factor) = calc_replay_gain(&track.replay_gain);
+
             let id = QueuedTrackId(self.next_track_id);
-            let track = track.with_id(id);
+            let track = TrackListEntry {
+                queue_id: id,
+                db_id: track.db_id,
+                location: track.location,
+                replay_gain: track.replay_gain,
+                gain_factors: Arc::new(TrackGainFactors::new(factor, max_factor)),
+            };
             inserted_ids.push(id);
 
             self.next_track_id += 1;
@@ -182,7 +181,7 @@ impl TrackListInner {
             .extend(0..self.track_list.len());
     }
 
-    fn get(&self, index: usize) -> Option<&PlayerTrackData> {
+    fn get(&self, index: usize) -> Option<&TrackListEntry> {
         self.assert_track_len_match();
 
         self.track_list
@@ -193,17 +192,17 @@ impl TrackListInner {
         self.shuffled_track_indicies
             .iter()
             .copied()
-            .map(|idx| self.track_list[idx].id)
+            .map(|idx| self.track_list[idx].queue_id)
             .collect()
     }
 
     pub fn get_track_ids_set(&self) -> HashSet<QueuedTrackId> {
-        self.track_list.iter().map(|track| track.id).collect()
+        self.track_list.iter().map(|track| track.queue_id).collect()
     }
 }
 
 impl Index<usize> for TrackListInner {
-    type Output = PlayerTrackData;
+    type Output = TrackListEntry;
 
     fn index(&self, index: usize) -> &Self::Output {
         self.assert_track_len_match();
@@ -241,29 +240,29 @@ impl TrackList {
 
     pub fn get_track_index(&self, track_id: QueuedTrackId) -> Option<usize> {
         let inner = self.inner.lock().unwrap();
-        (0..inner.len()).find(|&index| inner[index].id == track_id)
+        (0..inner.len()).find(|&index| inner[index].queue_id == track_id)
     }
 
     pub fn get_track_id_at(&self, index: usize) -> Option<QueuedTrackId> {
         let inner = self.inner.lock().unwrap();
-        inner.get(index).map(|track| track.id)
+        inner.get(index).map(|track| track.queue_id)
     }
 
-    pub fn get_track_at(&self, index: usize) -> Option<TrackLocation> {
+    pub fn get_track_at(&self, index: usize) -> Option<QueuedTrackSnapshot> {
         let inner = self.inner.lock().unwrap();
-        inner.get(index).map(|track| track.location.clone())
+        inner.get(index).map(|track| track.clone_snapshot())
     }
 
-    pub fn get_queue_track(&self, index: usize) -> Option<QueueTrackData> {
+    pub fn get_queue_track(&self, index: usize) -> Option<TrackAudioData> {
         let inner = self.inner.lock().unwrap();
 
-        inner.get(index).map(PlayerTrackData::clone_queue_data)
+        inner.get(index).map(TrackListEntry::clone_audio_data)
     }
 
-    pub fn get_queue_next_track(&self, index: usize) -> Option<QueueTrackData> {
+    pub fn get_queue_next_track(&self, index: usize) -> Option<TrackAudioData> {
         let inner = self.inner.lock().unwrap();
 
-        (index < inner.len()).then(|| inner[(index + 1) % inner.len()].clone_queue_data())
+        (index < inner.len()).then(|| inner[(index + 1) % inner.len()].clone_audio_data())
     }
 
     pub fn shuffle_enabled(&self) -> bool {
@@ -303,23 +302,37 @@ impl TrackList {
     pub fn get_track_ids(&self) -> Vec<QueuedTrackId> {
         let inner = self.inner.lock().unwrap();
 
-        inner.track_list.iter().map(|track| track.id).collect()
+        inner
+            .track_list
+            .iter()
+            .map(|track| track.queue_id)
+            .collect()
     }
 
-    pub fn get_tracks_locations(&self) -> Vec<TrackLocation> {
+    pub fn get_tracks(&self) -> Vec<QueuedTrackSnapshot> {
         let inner = self.inner.lock().unwrap();
 
         inner
             .track_list
             .iter()
-            .map(|track| track.location.clone())
+            .map(|track| track.clone_snapshot())
             .collect()
     }
 
-    pub fn update_gain_factors(&self, mut calc: impl FnMut(&ReplayGain) -> (f32, f32)) {
+    pub fn get_track_by_id(&self, id: QueuedTrackId) -> Option<QueuedTrackSnapshot> {
+        let inner = self.inner.lock().unwrap();
+
+        inner
+            .track_list
+            .iter()
+            .find(|track| track.queue_id == id)
+            .map(|track| track.clone_snapshot())
+    }
+
+    pub fn update_gain_factors(&self, mut calc_replay_gain: impl FnMut(&ReplayGain) -> (f32, f32)) {
         let inner = self.inner.lock().unwrap();
         for track in &inner.track_list {
-            let (factor, max_factor) = calc(&track.replay_gain);
+            let (factor, max_factor) = calc_replay_gain(&track.replay_gain);
             track.gain_factors.set(factor, max_factor);
         }
     }
@@ -352,8 +365,9 @@ impl TrackList {
         &self,
         current_index: usize,
         position: InsertPosition,
-        tracks: Vec<ProcessedInsertTrackData>,
+        tracks: Vec<NewTrackListEntry>,
         set_as_current: bool,
+        calc_replay_gain: impl FnMut(&ReplayGain) -> (f32, f32),
     ) -> Result<InsertTracksOutcome, PlayerError> {
         #[expect(clippy::unwrap_in_result, reason = "Mutex poison is fatal")]
         let mut inner = self.inner.lock().unwrap();
@@ -367,14 +381,14 @@ impl TrackList {
 
         let old_next_id = (!track_list_started_empty).then(|| {
             let next_visible = (current_index + 1) % inner.len();
-            inner.track_list[inner.shuffled_track_indicies[next_visible]].id
+            inner.track_list[inner.shuffled_track_indicies[next_visible]].queue_id
         });
 
         let find_track_index = |track_id: QueuedTrackId| -> Result<usize, PlayerError> {
             inner
                 .track_list
                 .iter()
-                .position(|track| track.id == track_id)
+                .position(|track| track.queue_id == track_id)
                 .ok_or(PlayerError::TrackIdNotFound(track_id))
         };
 
@@ -401,7 +415,8 @@ impl TrackList {
             InsertPosition::End => inner.len(),
         };
 
-        let (inserted_ids, shuffle_indicies) = inner.insert_tracks(unshuffled_insert_index, tracks);
+        let (inserted_ids, shuffle_indicies) =
+            inner.insert_tracks(unshuffled_insert_index, tracks, calc_replay_gain);
 
         let shuffled_track_indicies = &mut inner.shuffled_track_indicies;
         if self.shuffle_enabled.load(Ordering::Acquire) {
@@ -433,7 +448,7 @@ impl TrackList {
 
         let new_next_id = (!inner.is_empty()).then(|| {
             let next_visible = (new_current_index + 1) % inner.len();
-            inner.track_list[inner.shuffled_track_indicies[next_visible]].id
+            inner.track_list[inner.shuffled_track_indicies[next_visible]].queue_id
         });
 
         self.len.store(inner.len(), Ordering::Release);
@@ -494,14 +509,14 @@ impl TrackList {
 
         // Verify anchor position
         if let InsertPosition::Before(id) | InsertPosition::After(id) = position
-            && !inner.track_list.iter().any(|t| t.id == id)
+            && !inner.track_list.iter().any(|t| t.queue_id == id)
         {
             return Err(PlayerError::TrackIdNotFound(id));
         }
 
         let old_shuffled_track_ids = inner.get_shuffled_track_ids();
-        let old_current_id = inner[current_index].id;
-        let old_next_id = inner[(current_index + 1) % inner.len()].id;
+        let old_current_id = inner[current_index].queue_id;
+        let old_next_id = inner[(current_index + 1) % inner.len()].queue_id;
 
         let existing_ids_set = inner.get_track_ids_set();
         let mut moving_set = HashSet::with_capacity(tracks.len());
@@ -568,7 +583,7 @@ impl TrackList {
             Self::move_impl(
                 insert_index,
                 &mut inner.shuffled_track_indicies,
-                |&index| inner.track_list[index].id,
+                |&index| inner.track_list[index].queue_id,
                 &moving_set,
                 &move_ids,
             );
@@ -576,7 +591,7 @@ impl TrackList {
             Self::move_impl(
                 insert_index,
                 &mut inner.track_list,
-                |track| track.id,
+                |track| track.queue_id,
                 &moving_set,
                 &move_ids,
             );
@@ -585,10 +600,10 @@ impl TrackList {
         let new_current_index = inner
             .shuffled_track_indicies
             .iter()
-            .position(|&index| inner.track_list[index].id == old_current_id)
+            .position(|&index| inner.track_list[index].queue_id == old_current_id)
             .unwrap_or(0);
 
-        let new_next_id = inner[(new_current_index + 1) % inner.len()].id;
+        let new_next_id = inner[(new_current_index + 1) % inner.len()].queue_id;
 
         Ok(MoveTracksOutcome {
             first_missing_id,
@@ -616,8 +631,8 @@ impl TrackList {
         }
 
         let old_shuffled_track_ids = inner.get_shuffled_track_ids();
-        let old_current_id = inner[current_index].id;
-        let old_next_id = inner[(current_index + 1) % inner.len()].id;
+        let old_current_id = inner[current_index].queue_id;
+        let old_next_id = inner[(current_index + 1) % inner.len()].queue_id;
 
         let existing_ids_set = inner.get_track_ids_set();
         let first_missing_id = tracks
@@ -628,13 +643,13 @@ impl TrackList {
         let remove_set: HashSet<QueuedTrackId> = tracks.into_iter().collect();
         inner
             .track_list
-            .retain(|track| !remove_set.contains(&track.id));
+            .retain(|track| !remove_set.contains(&track.queue_id));
 
         let id_to_unshuffled: HashMap<_, _> = inner
             .track_list
             .iter()
             .enumerate()
-            .map(|(idx, track)| (track.id, idx))
+            .map(|(idx, track)| (track.queue_id, idx))
             .collect();
 
         inner.shuffled_track_indicies = old_shuffled_track_ids
@@ -663,14 +678,14 @@ impl TrackList {
                 && let Some(index) = inner
                     .shuffled_track_indicies
                     .iter()
-                    .position(|&index| inner.track_list[index].id == search_id)
+                    .position(|&index| inner.track_list[index].queue_id == search_id)
             {
                 new_current_index = index;
                 break;
             }
         }
 
-        let new_next_id = inner[(new_current_index + 1) % inner.len()].id;
+        let new_next_id = inner[(new_current_index + 1) % inner.len()].queue_id;
 
         RemoveTracksOutcome {
             new_current_index,

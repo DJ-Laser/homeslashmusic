@@ -2,7 +2,9 @@ use std::fmt::Display;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{EntitySource, ProviderId, ReleaseSummary, TrackDetails};
+use crate::{
+    AlbumId, EntitySource, IdAndName, ProviderId, ReleaseId, ReleaseSummary, TrackDetails,
+};
 
 /// The databse identifier for a `TrackGroup`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -12,6 +14,13 @@ impl Display for TrackGroupId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         self.0.fmt(f)
     }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TrackGroupIdBundle {
+    pub id: TrackGroupId,
+    pub relase: IdAndName<ReleaseId>,
+    pub album: IdAndName<AlbumId>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

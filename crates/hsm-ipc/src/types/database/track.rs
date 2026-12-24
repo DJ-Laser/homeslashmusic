@@ -2,7 +2,7 @@ use std::{fmt::Display, time::Duration};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{EntitySource, ProviderId, SongSummary, TrackGroupId};
+use crate::{EntitySource, ProviderId, SongSummary, TrackGroupIdBundle};
 
 /// The databse identifier for a `Track`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -21,7 +21,7 @@ pub struct TrackDetails {
     pub source: EntitySource,
 
     pub song: SongSummary,
-    pub track_group: Option<TrackGroupId>,
+    pub track_group: Option<TrackGroupIdBundle>,
 
     pub length: Duration,
     pub track_number: Option<u32>,

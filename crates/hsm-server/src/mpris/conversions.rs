@@ -84,19 +84,24 @@ pub fn generate_empty_metadata(track_id: QueuedTrackId) -> mpris_server::Metadat
 
 pub fn generate_metadata(queued_track: QueuedTrack) -> mpris_server::Metadata {
     let track_id = into_dbus_track_id(queued_track.queue_id);
-    let track = queued_track.track;
+
+    let mut builder = mpris_server::Metadata::builder().trackid(track_id);
+
+    if let Some(url) = queued_track.cached_source.url {
+        builder = builder.url(url);
+    }
+
+    let Some(track) = queued_track.track else {
+        return builder.build();
+    };
+
     let song = track.song;
 
-    let mut builder = mpris_server::Metadata::builder()
-        .trackid(track_id)
+    builder = builder
+        .length(as_dbus_time(track.length))
+        .title(song.title)
         .artist(song.artists.map(|artists| artists.text()))
         .genre(song.genres);
-
-    builder = builder.title(song.title);
-
-    if let Some(album) = queued_track.album {
-        builder = builder.album(album.album.name);
-    }
 
     if let Some(track_number) = track.track_number {
         builder = builder.track_number(i32::try_from(track_number).unwrap_or(i32::MAX));
@@ -110,7 +115,9 @@ pub fn generate_metadata(queued_track: QueuedTrack) -> mpris_server::Metadata {
         builder = builder.content_created(date);
     }
 
-    builder = builder.length(as_dbus_time(track.length));
+    if let Some(track_group) = track.track_group {
+        builder = builder.album(track_group.album.name);
+    }
 
     builder.build()
 }

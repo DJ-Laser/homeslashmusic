@@ -8,8 +8,8 @@ use std::{
 
 use float_cmp::approx_eq;
 use hsm_ipc::{
-    ControlsEvent, Event, InsertPosition, LoopMode, PlaybackEvent, PlaybackState, QueuedTrack,
-    QueuedTrackId, SeekOffset, SeekPosition, SingleMode,
+    ControlsEvent, Event, InsertPosition, LoopMode, PlaybackEvent, PlaybackState, QueuedTrackId,
+    SeekOffset, SeekPosition, SingleMode,
 };
 use log::error;
 use rodio::mixer::Mixer;
@@ -18,14 +18,13 @@ use thiserror::Error;
 
 use crate::{
     audio::{
-        InsertTrackData,
-        controlled_source::{
-            self, Controls, SeekError, SourceEvent, TrackGainFactors, wrap_source,
-        },
+        NewTrackListEntry,
+        controlled_source::{self, Controls, SeekError, SourceEvent, wrap_source},
         decoder::{LoadTrackError, TrackDecoder},
         output::{PlayerAudioOutput, SourceQueue, SourceQueueState},
         track_list::{
-            InsertTracksOutcome, MoveTracksOutcome, QueueTrackData, RemoveTracksOutcome, TrackList,
+            InsertTracksOutcome, MoveTracksOutcome, QueuedTrackSnapshot, RemoveTracksOutcome,
+            TrackAudioData, TrackList,
         },
     },
     config::player::{PlayerConfig, ReplayGainMode},
@@ -133,9 +132,9 @@ impl Player {
     }
 
     fn emit_current_track_at_start(&self) {
-        let current_track = self.current_track();
+        let current_track_id = self.current_track_id();
         self.emit_playback(PlaybackEvent::CurrentTrack(
-            current_track.map(|track| (track, Duration::ZERO)),
+            current_track_id.map(|track_id| (track_id, Duration::ZERO)),
         ));
     }
 
@@ -205,7 +204,7 @@ impl Player {
 
     /// If `replace_existing` is false, this function will loop until the queue become open for replacement
     /// If it is not ensured that the queue is empty beforehand it can cause an infinite loop and lock up.
-    async fn queue_track_source(&self, track: QueueTrackData, replace_existing: bool) {
+    async fn queue_track_source(&self, track: TrackAudioData, replace_existing: bool) {
         let decoder = match TrackDecoder::new(track.location).await {
             Ok(source) => source,
             Err(error) => {
@@ -439,7 +438,7 @@ impl Player {
             .get_track_id_at(self.current_track_index.load(Ordering::Acquire))
     }
 
-    pub fn current_track(&self) -> Option<QueuedTrack> {
+    pub fn current_track(&self) -> Option<QueuedTrackSnapshot> {
         self.tracks
             .get_track_at(self.current_track_index.load(Ordering::Acquire))
     }
@@ -600,7 +599,7 @@ impl Player {
         position: Duration,
     ) -> Result<bool, PlayerError> {
         if let Some(track) = self.current_track()
-            && track.id == track_id
+            && track.queue_id == track_id
         {
             self.seek(SeekPosition::To(position)).await?;
 
@@ -614,8 +613,12 @@ impl Player {
         self.tracks.get_track_ids()
     }
 
-    pub fn get_tracks(&self) -> Vec<QueuedTrack> {
+    pub fn get_tracks(&self) -> Vec<QueuedTrackSnapshot> {
         self.tracks.get_tracks()
+    }
+
+    pub fn get_track_by_id(&self, id: QueuedTrackId) -> Option<QueuedTrackSnapshot> {
+        self.tracks.get_track_by_id(id)
     }
 
     pub fn clear_tracks(&self) {
@@ -631,27 +634,27 @@ impl Player {
     pub async fn insert_tracks(
         &self,
         position: InsertPosition,
-        tracks: Vec<InsertTrackData>,
+        tracks: Vec<NewTrackListEntry>,
         set_as_current: bool,
     ) -> Result<Vec<QueuedTrackId>, PlayerError> {
-        let current_index = self.current_track_index.load(Ordering::Acquire);
+        if tracks.is_empty() {
+            return Ok(Vec::new());
+        }
 
-        let tracks = tracks
-            .into_iter()
-            .map(|track| {
-                let (gain_factor, max_factor) = self.calculate_gain_factors(&track.replay_gain);
-                track.with_gain(Arc::new(TrackGainFactors::new(gain_factor, max_factor)))
-            })
-            .collect();
+        let current_index = self.current_track_index.load(Ordering::Acquire);
 
         let InsertTracksOutcome {
             inserted_ids,
             new_current_index,
             current_track_changed,
             next_track_changed,
-        } = self
-            .tracks
-            .insert_tracks(current_index, position, tracks, set_as_current)?;
+        } = self.tracks.insert_tracks(
+            current_index,
+            position,
+            tracks,
+            set_as_current,
+            |replay_gain| self.calculate_gain_factors(replay_gain),
+        )?;
 
         self.current_track_index
             .store(new_current_index, Ordering::Release);

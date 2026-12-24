@@ -11,16 +11,20 @@ mod tracks;
 
 use std::collections::HashMap;
 
+use hsm_ipc::InsertItem;
 use serde::{Deserialize, Serialize};
 use slotmap::{DenseSlotMap, Key as _};
 use thiserror::Error;
 
-use crate::database::{
-    sources::{
-        ArtistLocation, PlaylistLocation, ProviderId, TrackGroupLocation, TrackLocation,
-        UpdateState,
+use crate::{
+    audio::NewTrackListEntry,
+    database::{
+        sources::{
+            ArtistLocation, PlaylistLocation, ProviderId, TrackGroupLocation, TrackLocation,
+            UpdateState,
+        },
+        store::releases::{ReleaseData, ReleaseId},
     },
-    store::releases::{ReleaseData, ReleaseId},
 };
 
 pub use albums::*;
@@ -354,4 +358,105 @@ impl DatabaseStore {
 
         self.purge_orphaned_entities();
     }
+
+    pub fn get_insert_tracks(
+        &self,
+        item: &InsertItem,
+        insert_tracks: &mut Vec<NewTrackListEntry>,
+    ) -> Result<(), InsertItemError> {
+        let mut push_track = |id: TrackId| {
+            let track = self.get_track(id)?;
+            insert_tracks.push(NewTrackListEntry {
+                db_id: id.into(),
+                location: track.location.clone(),
+                replay_gain: track.replay_gain.clone(),
+            });
+
+            Ok::<(), InsertItemError>(())
+        };
+
+        match *item {
+            InsertItem::Track(track_id) => push_track(track_id.into())?,
+            InsertItem::TrackGroup(track_group_id) => {
+                let track_group_id = track_group_id.into();
+                let track_group = self.get_track_group(track_group_id)?;
+
+                for track in track_group.derived.tracks() {
+                    push_track(*track)?
+                }
+            }
+
+            InsertItem::Song(song_id) => {
+                let song_id = song_id.into();
+                let song = self.get_song(song_id)?;
+
+                push_track(
+                    *song
+                        .derived
+                        .tracks()
+                        .first()
+                        .ok_or(InsertItemError::SongNoTracks(song_id))?,
+                )?
+            }
+            InsertItem::Release(release_id) => {
+                let release_id = release_id.into();
+                let release = self.get_release(release_id)?;
+
+                let track_group_id = *release
+                    .derived
+                    .track_groups()
+                    .first()
+                    .ok_or(InsertItemError::ReleaseNoTrackGroups(release_id))?;
+
+                let track_group = self.get_track_group(track_group_id)?;
+
+                for track in track_group.derived.tracks() {
+                    push_track(*track)?
+                }
+            }
+            InsertItem::Album(album_id) => {
+                let album_id = album_id.into();
+                let album = self.get_album(album_id)?;
+
+                let release_id = *album
+                    .derived
+                    .releases()
+                    .first()
+                    .ok_or(InsertItemError::AlbumNoTrackGroups(album_id))?;
+
+                let release = self.get_release(release_id)?;
+
+                let track_group_id = *release
+                    .derived
+                    .track_groups()
+                    .first()
+                    .ok_or(InsertItemError::AlbumNoTrackGroups(album_id))?;
+
+                let track_group = self.get_track_group(track_group_id)?;
+
+                for track in track_group.derived.tracks() {
+                    push_track(*track)?
+                }
+            }
+            InsertItem::Playlist(_) => {
+                return Err(InsertItemError::PlaylistsUnsupported);
+            }
+        };
+
+        Ok(())
+    }
+}
+
+#[derive(Debug, Error)]
+pub enum InsertItemError {
+    #[error(transparent)]
+    Missing(#[from] MissingDatabaseId),
+    #[error("Song {0} has no tracks to load")]
+    SongNoTracks(SongId),
+    #[error("Album {0} has no track groups to load")]
+    ReleaseNoTrackGroups(ReleaseId),
+    #[error("Album {0} has no track groups to load")]
+    AlbumNoTrackGroups(AlbumId),
+    #[error("Playlists are not yet supported")]
+    PlaylistsUnsupported,
 }
