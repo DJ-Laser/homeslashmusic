@@ -197,10 +197,10 @@ impl DatabaseHandle {
 
     pub fn get_insert_tracks_single(
         &self,
-        item: hsm_ipc::InsertItem,
+        item: &hsm_ipc::InsertItem,
     ) -> Result<Vec<NewTrackListEntry>, InsertItemError> {
         let mut insert_tracks = Vec::new();
-        self.read_db(|db| db.get_insert_tracks(&item, &mut insert_tracks))?;
+        self.read_db(|db| db.get_insert_tracks(item, &mut insert_tracks))?;
 
         Ok(insert_tracks)
     }
@@ -212,7 +212,8 @@ impl DatabaseHandle {
         let mut insert_tracks = Vec::new();
         self.read_db(|db| {
             for item in items {
-                db.get_insert_tracks(&item, &mut insert_tracks);
+                // Ignore missing items
+                _ = db.get_insert_tracks(&item, &mut insert_tracks);
             }
         });
 

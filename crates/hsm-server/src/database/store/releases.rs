@@ -50,7 +50,7 @@ impl DerivedReleaseData {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReleaseData {
-    /// The MusicBrainz Release id for this release.
+    /// The musicbrainz Release id for this release.
     pub mbid: Option<MusicBrainzId>,
 
     /// Release data derrived other database entries.
@@ -315,7 +315,7 @@ impl DatabaseStore {
         })
     }
 
-    pub fn is_release_single(&self, release: &ReleaseData) -> bool {
+    pub fn is_release_single(release: &ReleaseData) -> bool {
         release.songs.len() == 1
     }
 }

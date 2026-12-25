@@ -194,7 +194,7 @@ pub enum $filter_name {
 
 ::paste::paste!{
 #[cfg(feature = "server")]
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum [<$filter_name View>]<'a> {
     $(
         $(#[$filter_meta])*

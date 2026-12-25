@@ -2,8 +2,8 @@ use std::{collections::HashMap, sync::Arc};
 
 use hsm_ipc::{
     AlbumFilterKey, AlbumId, AlbumSearchQuery, ArtistFilterKey, ArtistSearchQuery, FilterExpr,
-    PlaylistFilterKey, PlaylistSearchQuery, ProviderFilter, SearchQuery as _, SearchSingleMode,
-    SongFilterKey, SongSearchQuery, StringFilter, TrackGroupDetails,
+    PlaylistFilterKey, PlaylistSearchQuery, ProviderFilter, SearchQuery as _, SongFilterKey,
+    SongSearchQuery, StringFilter, TrackGroupDetails,
     client::{BatchRequestBuilder, nonblocking::Client},
     requests,
 };
@@ -82,14 +82,12 @@ impl<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin> VirtualFsManager<R, W> {
         let song_search = SongSearchQuery::new(FilterExpr::and([
             SongFilterKey::Provider(ProviderFilter::Exists),
             SongFilterKey::Album(StringFilter::NotExists),
-        ]))
-        .with_single_mode(SearchSingleMode::ExcludeAlbums);
+        ]));
 
         let playlist_search =
             PlaylistSearchQuery::new(PlaylistFilterKey::Provider(ProviderFilter::Exists));
 
-        let album_search = AlbumSearchQuery::new(AlbumFilterKey::Provider(ProviderFilter::Exists))
-            .with_single_mode(SearchSingleMode::ExcludeAlbums);
+        let album_search = AlbumSearchQuery::new(AlbumFilterKey::Provider(ProviderFilter::Exists));
 
         let mut batch = BatchRequestBuilder::new();
         let artists = batch.push(requests::SearchArtists(

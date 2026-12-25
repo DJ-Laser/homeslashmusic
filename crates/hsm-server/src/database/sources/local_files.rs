@@ -178,7 +178,7 @@ fn get_song(ctx: &UpdateContext, tag: &Tag, file_name: &str) -> SongId {
     let date = get_date(tag);
     let length = tag.get_string(ItemKey::Length).and_then(parse_song_length);
 
-    let song = ctx.write_db(|db| {
+    ctx.write_db(|db| {
         if let Some(mbid) = mbid {
             db.set_mbid_incomplete(mbid, MbidQueryType::Recording);
         }
@@ -196,9 +196,7 @@ fn get_song(ctx: &UpdateContext, tag: &Tag, file_name: &str) -> SongId {
 
             relationships: HashMap::new(),
         })
-    });
-
-    song
+    })
 }
 
 fn get_album(ctx: &UpdateContext, tag: &Tag, file_name: &str) -> AlbumId {
@@ -212,10 +210,7 @@ fn get_album(ctx: &UpdateContext, tag: &Tag, file_name: &str) -> AlbumId {
         return id;
     }
 
-    let title = tag
-        .album()
-        .map(Into::into)
-        .unwrap_or_else(|| file_name.to_owned());
+    let title = tag.album().map_or_else(|| file_name.to_owned(), Into::into);
     let artist_ids = get_artists(ctx, tag, true);
     let artists_text = tag
         .get_string(ItemKey::AlbumArtist)
@@ -253,10 +248,7 @@ fn get_release(ctx: &UpdateContext, tag: &Tag, file_name: &str) -> ReleaseId {
     }
 
     let album = get_album(ctx, tag, file_name);
-    let title = tag
-        .album()
-        .map(Into::into)
-        .unwrap_or_else(|| file_name.to_owned());
+    let title = tag.album().map_or_else(|| file_name.to_owned(), Into::into);
     let artist_ids = get_artists(ctx, tag, true);
     let artists_text = tag
         .get_string(ItemKey::AlbumArtist)

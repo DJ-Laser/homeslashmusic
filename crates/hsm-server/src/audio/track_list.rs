@@ -256,7 +256,7 @@ impl TrackList {
 
     pub fn get_track_at(&self, index: usize) -> Option<QueuedTrackSnapshot> {
         let inner = self.inner.lock().unwrap();
-        inner.get(index).map(|track| track.clone_snapshot())
+        inner.get(index).map(TrackListEntry::clone_snapshot)
     }
 
     pub fn get_queue_track(&self, index: usize) -> Option<TrackAudioData> {
@@ -321,7 +321,7 @@ impl TrackList {
         inner
             .track_list
             .iter()
-            .map(|track| track.clone_snapshot())
+            .map(TrackListEntry::clone_snapshot)
             .collect()
     }
 
@@ -332,7 +332,7 @@ impl TrackList {
             .track_list
             .iter()
             .find(|track| track.queue_id == id)
-            .map(|track| track.clone_snapshot())
+            .map(TrackListEntry::clone_snapshot)
     }
 
     pub fn update_gain_factors(&self, mut calc_replay_gain: impl FnMut(&ReplayGain) -> (f32, f32)) {

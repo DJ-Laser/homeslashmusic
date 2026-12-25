@@ -57,7 +57,7 @@ impl DerivedArtistData {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ArtistData {
-    /// The MusicBrainz Artist id.
+    /// The musicbrainz Artist id.
     pub mbid: Option<MusicBrainzId>,
     /// The locations of this artist.
     pub locations: Vec<ArtistLocation>,
@@ -172,7 +172,7 @@ impl DatabaseStore {
 
         Ok(hsm_ipc::ArtistSummary {
             id: id.into(),
-            mbid: artist.mbid.map(Into::into),
+            mbid: artist.mbid,
             sources: artist.locations.iter().cloned().map(Into::into).collect(),
             name: artist.name.clone(),
             sort_name: artist.sort_name.clone(),
@@ -227,7 +227,7 @@ impl DatabaseStore {
 
         Ok(hsm_ipc::ArtistDetails {
             id: id.into(),
-            mbid: artist.mbid.map(Into::into),
+            mbid: artist.mbid,
             sources: artist.locations.iter().cloned().map(Into::into).collect(),
             name: artist.name.clone(),
             sort_name: artist.sort_name.clone(),

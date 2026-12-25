@@ -42,7 +42,7 @@ impl MatcherState {
         pattern.score(haystack, &mut self.matcher)
     }
 
-    fn score_combined<'h>(&mut self, fields: &[&'h str], pattern: &Pattern) -> Option<u32> {
+    fn score_combined(&mut self, fields: &[&str], pattern: &Pattern) -> Option<u32> {
         if pattern.atoms.is_empty() {
             return Some(0);
         }
@@ -53,7 +53,7 @@ impl MatcherState {
                 .iter()
                 .filter(|f| !f.is_empty())
                 .filter_map(|field| {
-                    let haystack = Utf32Str::new(*field, &mut self.buf);
+                    let haystack = Utf32Str::new(field, &mut self.buf);
                     atom.score(haystack, &mut self.matcher)
                 })
                 .max()?;
@@ -102,24 +102,9 @@ impl<'a> ItemScorer<'a> {
             .or_insert_with(|| normalize_str(needle))
     }
 
-    /// Evaluate a `ProviderFilter` against the provider.
-    pub fn score_provider(
-        &mut self,
-        filter: &ProviderFilter,
-        value: Option<&ProviderId>,
-    ) -> Option<u32> {
-        match filter {
-            ProviderFilter::Exists => value.is_some(),
-            ProviderFilter::NotExists => value.is_none(),
-            ProviderFilter::Exact(provider_id) => value.is_some_and(|value| value == provider_id),
-        }
-        .then_some(0)
-    }
-
     /// Evaluate a `ProviderFilter` against the multiple providers.
     /// At least one must match the filter. `ProviderFilter::NotExists` requires the iterator to be empty.
     pub fn score_providers<'h>(
-        &self,
         filter: &ProviderFilter,
         values: impl IntoIterator<Item = &'h ProviderId>,
     ) -> Option<u32> {
@@ -139,7 +124,7 @@ impl<'a> ItemScorer<'a> {
 
     /// Score a single string field that may or may not be present.
     pub fn score_optional(&mut self, filter: &'a StringFilter, value: Option<&str>) -> Option<u32> {
-        self.score_iter(filter, value.into_iter())
+        self.score_iter(filter, value)
     }
 
     /// Scores a multi-value string field.
@@ -175,7 +160,7 @@ impl<'a> ItemScorer<'a> {
                 }
 
                 let pattern = Self::get_pattern(&mut self.compiled_patterns, needle);
-                self.state.score_combined(&non_empty_fields, &pattern)
+                self.state.score_combined(&non_empty_fields, pattern)
             }
             other => self.score_iter(other, non_empty_fields),
         }
@@ -207,7 +192,7 @@ impl<'a> ItemScorer<'a> {
 
             StringFilter::ContainsFuzzy(needle) => {
                 let pattern = Self::get_pattern(&mut self.compiled_patterns, needle);
-                iter.filter_map(|v| self.state.score_single(v, &pattern))
+                iter.filter_map(|v| self.state.score_single(v, pattern))
                     .max()
             }
             StringFilter::ContainsExact(needle) => {
@@ -291,9 +276,7 @@ impl<'a, Q: SearchQuery> SearchEngine<'a, Q> {
             FilterExpr::And(filter_exprs) => {
                 let mut score: u32 = 0;
                 for filter in filter_exprs {
-                    let Some(expr_score) = self.evaluate_filter(item, filter, &mut score_fn) else {
-                        return None;
-                    };
+                    let expr_score = self.evaluate_filter(item, filter, &mut score_fn)?;
 
                     score = score.saturating_add(expr_score);
                 }

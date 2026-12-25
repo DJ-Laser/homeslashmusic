@@ -59,7 +59,7 @@ impl DatabaseStore {
         single_mode: SearchSingleMode,
         release_mode: SearchReleaseMode,
     ) -> bool {
-        if single_mode == SearchSingleMode::ExcludeAlbums && self.is_release_single(release) {
+        if single_mode == SearchSingleMode::ExcludeAlbums && Self::is_release_single(release) {
             return false;
         }
 
@@ -118,9 +118,7 @@ impl DatabaseStore {
                     return None;
                 }
 
-                map_key(key).and_then(|k: ReleaseFilterKeyView<'_>| {
-                    self.score_release(id, release, k, scorer)
-                })
+                self.score_release(id, release, map_key(key)?, scorer)
             },
             |(id, _)| self.get_release_summary(id).map(&map_out),
             out,
@@ -149,7 +147,7 @@ impl DatabaseStore {
                     return None;
                 }
 
-                map_key(key).and_then(|k| self.score_album(id, album, k, scorer))
+                self.score_album(id, album, map_key(key)?, scorer)
             },
             |(id, _)| self.get_album_summary(id).map(&map_out),
             out,
@@ -167,9 +165,7 @@ impl DatabaseStore {
     {
         engine.search_into(
             &self.artists,
-            |(id, artist), key, scorer| {
-                map_key(key).and_then(|k| self.score_artist(id, artist, k, scorer))
-            },
+            |(id, artist), key, scorer| self.score_artist(id, artist, map_key(key)?, scorer),
             |(id, _)| self.get_artist_summary(id).map(&map_out),
             out,
         );
@@ -186,9 +182,7 @@ impl DatabaseStore {
     {
         engine.search_into(
             &self.playlists,
-            |(id, playlist), key, scorer| {
-                map_key(key).and_then(|k| Self::score_playlist(id, playlist, k, scorer))
-            },
+            |(id, playlist), key, scorer| Self::score_playlist(id, playlist, map_key(key)?, scorer),
             |(id, _)| self.get_playlist_summary(id).map(&map_out),
             out,
         );

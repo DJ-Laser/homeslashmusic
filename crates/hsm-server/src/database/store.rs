@@ -420,7 +420,7 @@ impl DatabaseStore {
                 let track_group = self.get_track_group(track_group_id)?;
 
                 for track in track_group.derived.tracks() {
-                    push_track(*track)?
+                    push_track(*track)?;
                 }
             }
 
@@ -434,7 +434,7 @@ impl DatabaseStore {
                         .tracks()
                         .first()
                         .ok_or(InsertItemError::SongNoTracks(song_id))?,
-                )?
+                )?;
             }
             InsertItem::Release(release_id) => {
                 let release_id = release_id.into();
@@ -449,7 +449,7 @@ impl DatabaseStore {
                 let track_group = self.get_track_group(track_group_id)?;
 
                 for track in track_group.derived.tracks() {
-                    push_track(*track)?
+                    push_track(*track)?;
                 }
             }
             InsertItem::Album(album_id) => {
@@ -473,13 +473,13 @@ impl DatabaseStore {
                 let track_group = self.get_track_group(track_group_id)?;
 
                 for track in track_group.derived.tracks() {
-                    push_track(*track)?
+                    push_track(*track)?;
                 }
             }
             InsertItem::Playlist(_) => {
                 return Err(InsertItemError::PlaylistsUnsupported);
             }
-        };
+        }
 
         Ok(())
     }

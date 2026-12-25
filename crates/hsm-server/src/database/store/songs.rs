@@ -278,7 +278,7 @@ impl DatabaseStore {
 
         Ok(hsm_ipc::SongSummary {
             id: id.into(),
-            mbid: song.mbid.map(Into::into),
+            mbid: song.mbid,
             title: song.title.clone(),
             length: song.length,
             first_release_date: song.first_release_date.clone(),
@@ -294,7 +294,7 @@ impl DatabaseStore {
 
         Ok(hsm_ipc::SongDetails {
             id: id.into(),
-            mbid: song.mbid.map(Into::into),
+            mbid: song.mbid,
             title: song.title.clone(),
             length: song.length,
             first_release_date: song.first_release_date.clone(),
@@ -319,23 +319,13 @@ impl DatabaseStore {
             relationships: song
                 .relationships
                 .iter()
-                .map(|(rel, ids)| {
-                    (
-                        rel.clone().into(),
-                        ids.iter().copied().map(Into::into).collect(),
-                    )
-                })
+                .map(|(rel, ids)| (rel.clone(), ids.iter().copied().map(Into::into).collect()))
                 .collect(),
             related_to: song
                 .derived
                 .related_to()
                 .iter()
-                .map(|(rel, ids)| {
-                    (
-                        rel.clone().into(),
-                        ids.iter().copied().map(Into::into).collect(),
-                    )
-                })
+                .map(|(rel, ids)| (rel.clone(), ids.iter().copied().map(Into::into).collect()))
                 .collect(),
             in_playlists: song
                 .derived
@@ -349,10 +339,11 @@ impl DatabaseStore {
 
     pub(super) fn is_song_single(&self, song: &SongData) -> bool {
         song.derived.in_releases().is_empty()
-            || song.derived.in_releases().iter().all(|&rid| {
-                self.get_release(rid)
-                    .is_ok_and(|release| self.is_release_single(release))
-            })
+            || song
+                .derived
+                .in_releases()
+                .iter()
+                .all(|&rid| self.get_release(rid).is_ok_and(Self::is_release_single))
     }
 }
 

@@ -57,7 +57,7 @@ impl DatabaseStore {
                         .ok()
                         .map(|t| &t.provider)
                 });
-                scorer.score_providers(filter, providers)
+                ItemScorer::score_providers(filter, providers)
             }
             SongFilterKeyView::TitleArtist(filter) => {
                 let artists_text = song.artists.text();
@@ -99,8 +99,7 @@ impl DatabaseStore {
                     .inspect_err(|err| {
                         error!("Failed to resolve album for release {id}: {err}");
                     })
-                    .map(|album| album.genres.as_slice())
-                    .unwrap_or(&[]);
+                    .map_or([].as_slice(), |album| album.genres.as_slice());
                 scorer.score_many(filter, genres.iter().map(String::as_str))
             }
             ReleaseFilterKeyView::Provider(filter) => {
@@ -112,7 +111,7 @@ impl DatabaseStore {
                         .ok()
                         .map(|g| &g.provider)
                 });
-                scorer.score_providers(filter, providers)
+                ItemScorer::score_providers(filter, providers)
             }
             ReleaseFilterKeyView::TitleArtist(filter) => {
                 let artists_text = release.artists.text();
@@ -123,7 +122,7 @@ impl DatabaseStore {
                 )
             }
             ReleaseFilterKeyView::IsSingle(filter) => {
-                (self.is_release_single(release) == *filter).then_some(0)
+                (Self::is_release_single(release) == *filter).then_some(0)
             }
         }
     }
@@ -151,8 +150,7 @@ impl DatabaseStore {
                         .inspect_err(|err| {
                             error!("Failed to resolve release for album {id}: {err}");
                         })
-                        .map(|r| r.derived.track_groups().as_slice())
-                        .unwrap_or(&[]);
+                        .map_or([].as_slice(), |r| r.derived.track_groups().as_slice());
 
                     track_groups.iter().filter_map(move |&gid| {
                         self.get_track_group(gid)
@@ -163,7 +161,7 @@ impl DatabaseStore {
                             .map(|g| &g.provider)
                     })
                 });
-                scorer.score_providers(filter, providers)
+                ItemScorer::score_providers(filter, providers)
             }
             AlbumFilterKeyView::TitleArtist(filter) => {
                 let artists_text = album.artists.text();
@@ -198,8 +196,7 @@ impl DatabaseStore {
                         .inspect_err(|err| {
                             error!("Failed to resolve song for artist {id}: {err}");
                         })
-                        .map(|s| s.derived.tracks().as_slice())
-                        .unwrap_or(&[]);
+                        .map_or([].as_slice(), |s| s.derived.tracks().as_slice());
 
                     tracks.iter().filter_map(move |&tid| {
                         self.get_track(tid)
@@ -217,8 +214,7 @@ impl DatabaseStore {
                         .inspect_err(|err| {
                             error!("Failed to resolve release for artist {id}: {err}");
                         })
-                        .map(|r| r.derived.track_groups().as_slice())
-                        .unwrap_or(&[]);
+                        .map_or([].as_slice(), |r| r.derived.track_groups().as_slice());
 
                     groups.iter().filter_map(move |&gid| {
                         self.get_track_group(gid)
@@ -236,8 +232,7 @@ impl DatabaseStore {
                         .inspect_err(|err| {
                             error!("Failed to resolve album for artist {id}: {err}");
                         })
-                        .map(|a| a.derived.releases().as_slice())
-                        .unwrap_or(&[]);
+                        .map_or([].as_slice(), |a| a.derived.releases().as_slice());
 
                     releases.iter().flat_map(move |&rid| {
                         let groups = self
@@ -245,8 +240,7 @@ impl DatabaseStore {
                             .inspect_err(|err| {
                                 error!("Failed to resolve release for album {aid}: {err}");
                             })
-                            .map(|r| r.derived.track_groups().as_slice())
-                            .unwrap_or(&[]);
+                            .map_or([].as_slice(), |r| r.derived.track_groups().as_slice());
 
                         groups.iter().filter_map(move |&gid| {
                             self.get_track_group(gid)
@@ -261,7 +255,7 @@ impl DatabaseStore {
                     })
                 });
 
-                scorer.score_providers(
+                ItemScorer::score_providers(
                     filter,
                     song_providers
                         .chain(release_providers)
@@ -283,7 +277,7 @@ impl DatabaseStore {
                 scorer.score_many(filter, playlist.genres.iter().map(String::as_str))
             }
             PlaylistFilterKeyView::Provider(filter) => {
-                scorer.score_providers(filter, Some(&playlist.provider))
+                ItemScorer::score_providers(filter, Some(&playlist.provider))
             }
         }
     }

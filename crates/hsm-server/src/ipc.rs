@@ -373,7 +373,7 @@ impl RequestHandler for AppHandle {
         &self,
         requests::LoadItem(item, position): requests::LoadItem,
     ) -> Result<Vec<QueuedTrackId>, hsm_ipc::ProtocolError> {
-        let insert_tracks = self.database.get_insert_tracks_single(item)?;
+        let insert_tracks = self.database.get_insert_tracks_single(&item)?;
 
         let queued_ids = self
             .player
@@ -502,7 +502,7 @@ impl RequestHandler for AppHandle {
         &self,
         requests::GetTrack(id): requests::GetTrack,
     ) -> Result<TrackDetails, hsm_ipc::ProtocolError> {
-        let track = self.database.get_track(id.into())?;
+        let track = self.database.get_track(id)?;
 
         Ok(track)
     }
@@ -511,7 +511,7 @@ impl RequestHandler for AppHandle {
         &self,
         requests::GetTrackGroup(id): requests::GetTrackGroup,
     ) -> Result<TrackGroupDetails, hsm_ipc::ProtocolError> {
-        let track_group = self.database.get_track_group(id.into())?;
+        let track_group = self.database.get_track_group(id)?;
 
         Ok(track_group)
     }
@@ -520,7 +520,7 @@ impl RequestHandler for AppHandle {
         &self,
         requests::GetSong(id): requests::GetSong,
     ) -> Result<SongDetails, hsm_ipc::ProtocolError> {
-        let song = self.database.get_song(id.into())?;
+        let song = self.database.get_song(id)?;
 
         Ok(song)
     }
@@ -529,7 +529,7 @@ impl RequestHandler for AppHandle {
         &self,
         requests::GetRelease(id): requests::GetRelease,
     ) -> Result<ReleaseDetails, hsm_ipc::ProtocolError> {
-        let release = self.database.get_release(id.into())?;
+        let release = self.database.get_release(id)?;
 
         Ok(release)
     }
@@ -538,7 +538,7 @@ impl RequestHandler for AppHandle {
         &self,
         requests::GetAlbum(id): requests::GetAlbum,
     ) -> Result<AlbumDetails, hsm_ipc::ProtocolError> {
-        let album = self.database.get_album(id.into())?;
+        let album = self.database.get_album(id)?;
 
         Ok(album)
     }
@@ -547,7 +547,7 @@ impl RequestHandler for AppHandle {
         &self,
         requests::GetArtist(id): requests::GetArtist,
     ) -> Result<ArtistDetails, hsm_ipc::ProtocolError> {
-        let artist = self.database.get_artist(id.into())?;
+        let artist = self.database.get_artist(id)?;
 
         Ok(artist)
     }
@@ -556,7 +556,7 @@ impl RequestHandler for AppHandle {
         &self,
         requests::GetPlaylist(id): requests::GetPlaylist,
     ) -> Result<PlaylistDetails, hsm_ipc::ProtocolError> {
-        let playlist = self.database.get_playlist(id.into())?;
+        let playlist = self.database.get_playlist(id)?;
 
         Ok(playlist)
     }

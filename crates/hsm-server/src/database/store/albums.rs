@@ -147,7 +147,7 @@ impl DatabaseStore {
 
         Ok(hsm_ipc::AlbumSummary {
             id: id.into(),
-            mbid: album.mbid.map(Into::into),
+            mbid: album.mbid,
             title: album.title.clone(),
             first_release_date: album.first_release_date.clone(),
             genres: album.genres.clone(),
@@ -177,7 +177,7 @@ impl DatabaseStore {
 
         Ok(hsm_ipc::AlbumDetails {
             id: id.into(),
-            mbid: album.mbid.map(Into::into),
+            mbid: album.mbid,
             title: album.title.clone(),
             first_release_date: album.first_release_date.clone(),
             genres: album.genres.clone(),
@@ -195,10 +195,11 @@ impl DatabaseStore {
 
     pub fn is_album_single(&self, album: &AlbumData) -> bool {
         !album.derived.releases().is_empty()
-            && album.derived.releases().iter().all(|&rid| {
-                self.get_release(rid)
-                    .is_ok_and(|release| self.is_release_single(release))
-            })
+            && album
+                .derived
+                .releases()
+                .iter()
+                .all(|&rid| self.get_release(rid).is_ok_and(Self::is_release_single))
     }
 }
 

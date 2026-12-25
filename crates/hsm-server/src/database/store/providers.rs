@@ -3,9 +3,12 @@ use std::{collections::HashMap, fmt::Display};
 use serde::{Deserialize, Serialize};
 use slotmap::DenseSlotMap;
 
-use crate::database::store::{
-    AlbumData, AlbumId, DatabaseStore, ReleaseData, ReleaseId, SongData, SongId, TrackData,
-    TrackGroupData, TrackGroupId, TrackId,
+use crate::{
+    config::database::DatabaseConfig,
+    database::store::{
+        AlbumData, AlbumId, DatabaseStore, ReleaseData, ReleaseId, SongData, SongId, TrackData,
+        TrackGroupData, TrackGroupId, TrackId,
+    },
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -51,9 +54,13 @@ pub struct ProviderPriorities {
 }
 
 impl ProviderPriorities {
-    pub fn new(priorities: impl IntoIterator<Item = (ProviderId, i32)>) -> Self {
+    pub fn from_config(config: &DatabaseConfig) -> Self {
         Self {
-            priorities: priorities.into_iter().collect(),
+            priorities: config
+                .providers
+                .iter()
+                .map(|(name, config)| (ProviderId(name.clone()), config.priority))
+                .collect(),
         }
     }
 
@@ -74,7 +81,7 @@ pub struct PreferrenceOverrides {
 
 impl DatabaseStore {
     fn sort_by_override_and_priority<Id, P>(
-        items: &mut Vec<Id>,
+        items: &mut [Id],
         override_order: Option<&[Id]>,
         mut priority_fn: P,
     ) where
