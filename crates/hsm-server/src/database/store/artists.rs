@@ -1,10 +1,10 @@
-use std::{collections::HashSet, fmt::Display, mem};
+use std::{fmt::Display, mem};
 
 use log::error;
 use serde::{Deserialize, Serialize};
 
 use crate::database::{
-    sources::{ArtistLocation, ProviderId},
+    sources::ArtistLocation,
     store::{
         AlbumId, DatabaseStore, Lookup, MissingDatabaseId, MusicBrainzId, SongId,
         releases::ReleaseId,
@@ -59,7 +59,6 @@ impl DerivedArtistData {
 pub struct ArtistData {
     /// The MusicBrainz Artist id.
     pub mbid: Option<MusicBrainzId>,
-    pub providers: HashSet<ProviderId>,
     /// The locations of this artist.
     pub locations: Vec<ArtistLocation>,
     /// Artist data derrived other database entries.

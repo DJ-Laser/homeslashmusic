@@ -192,8 +192,6 @@ impl DatabaseStore {
                 scorer.score_many(filter, artist.genres.iter().map(String::as_str))
             }
             ArtistFilterKeyView::Provider(filter) => {
-                let artist_providers = artist.providers.iter();
-
                 let song_providers = artist.derived.songs().iter().flat_map(|&sid| {
                     let tracks = self
                         .get_song(sid)
@@ -265,8 +263,7 @@ impl DatabaseStore {
 
                 scorer.score_providers(
                     filter,
-                    artist_providers
-                        .chain(song_providers)
+                    song_providers
                         .chain(release_providers)
                         .chain(album_providers),
                 )

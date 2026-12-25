@@ -57,11 +57,10 @@ pub struct AlbumData {
     /// Name of the album.
     pub title: String,
     /// The date this album was released.
-    pub date: Option<String>,
+    pub first_release_date: Option<String>,
     /// The genres associated with this album, sorted by relevance.
     pub artists: ArtistCredit,
     pub genres: Vec<String>,
-    pub first_release_date: Option<String>,
 }
 
 impl DatabaseStore {

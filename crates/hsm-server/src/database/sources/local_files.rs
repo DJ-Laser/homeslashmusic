@@ -14,9 +14,9 @@ use crate::database::{
     sources::{ArtistLocation, TrackGroupLocation, TrackLocation, UpdateContext},
     store::{
         AlbumData, AlbumId, ArtistCredit, ArtistData, ArtistId, DerivedAlbumData,
-        DerivedArtistData, DerivedSongData, DerivedTrackData, DerivedTrackGroupData, MbidQueryType,
-        MusicBrainzId, ReplayGain, SongData, SongId, TrackData, TrackGroupData, TrackGroupId,
-        TrackId,
+        DerivedArtistData, DerivedReleaseData, DerivedSongData, DerivedTrackGroupData,
+        MbidQueryType, MusicBrainzId, ReleaseData, ReleaseId, ReplayGain, SongData, SongId,
+        TrackData, TrackGroupData, TrackGroupId, TrackId,
     },
 };
 
@@ -160,11 +160,15 @@ fn parse_song_length(input: &str) -> Option<Duration> {
     Some(Duration::from_secs(total_secs))
 }
 
-fn get_song(ctx: &UpdateContext, tag: &Tag) -> Option<SongId> {
-    let mbid = MusicBrainzId::parse_str(tag.get_string(ItemKey::MusicBrainzRecordingId)?).ok()?;
+fn get_song(ctx: &UpdateContext, tag: &Tag, file_name: &str) -> SongId {
+    let mbid = tag
+        .get_string(ItemKey::MusicBrainzRecordingId)
+        .and_then(|s| MusicBrainzId::parse_str(s).ok());
 
-    if let Some(id) = ctx.read_db(|db| db.lookup_song(&mbid)) {
-        return Some(id);
+    if let Some(mbid) = mbid
+        && let Some(id) = ctx.read_db(|db| db.lookup_song(mbid))
+    {
+        return id;
     }
 
     let title = tag.title().map(Into::into);
@@ -175,14 +179,17 @@ fn get_song(ctx: &UpdateContext, tag: &Tag) -> Option<SongId> {
     let length = tag.get_string(ItemKey::Length).and_then(parse_song_length);
 
     let song = ctx.write_db(|db| {
-        db.set_mbid_incomplete(mbid, MbidQueryType::Recording);
+        if let Some(mbid) = mbid {
+            db.set_mbid_incomplete(mbid, MbidQueryType::Recording);
+        }
+
         db.update_or_insert_song(SongData {
             mbid,
             derived: DerivedSongData::default(),
 
-            title: title.unwrap_or_else(|| "Unknown Album".into()),
+            title: title.unwrap_or_else(|| file_name.into()),
             length,
-            date,
+            first_release_date: date,
             genres,
 
             artists: ArtistCredit::new(artists_text, artist_ids),
@@ -191,41 +198,92 @@ fn get_song(ctx: &UpdateContext, tag: &Tag) -> Option<SongId> {
         })
     });
 
-    Some(song)
+    song
 }
 
-fn get_album(ctx: &UpdateContext, tag: &Tag) -> Option<AlbumId> {
-    let mbid =
-        MusicBrainzId::parse_str(tag.get_string(ItemKey::MusicBrainzReleaseGroupId)?).ok()?;
+fn get_album(ctx: &UpdateContext, tag: &Tag, file_name: &str) -> AlbumId {
+    let mbid = tag
+        .get_string(ItemKey::MusicBrainzReleaseGroupId)
+        .and_then(|id| MusicBrainzId::parse_str(id).ok());
 
-    if let Some(id) = ctx.read_db(|db| db.lookup_album(mbid)) {
-        return Some(id);
+    if let Some(mbid) = mbid
+        && let Some(id) = ctx.read_db(|db| db.lookup_album(mbid))
+    {
+        return id;
     }
 
-    let title = tag.album().map(Into::into);
+    let title = tag
+        .album()
+        .map(Into::into)
+        .unwrap_or_else(|| file_name.to_owned());
     let artist_ids = get_artists(ctx, tag, true);
-    let artists_text = tag.get_string(ItemKey::AlbumArtist).map(Into::into);
+    let artists_text = tag
+        .get_string(ItemKey::AlbumArtist)
+        .or_else(|| tag.get_string(ItemKey::TrackArtist))
+        .map(Into::into);
     let genres = get_genres(tag);
-    let date = get_date(tag);
+    let first_release_date = get_date(tag);
 
-    let album = ctx.write_db(|db| {
-        db.set_mbid_incomplete(mbid, MbidQueryType::ReleaseGroup);
+    ctx.write_db(|db| {
+        if let Some(mbid) = mbid {
+            db.set_mbid_incomplete(mbid, MbidQueryType::ReleaseGroup);
+        }
+
         db.update_or_insert_album(AlbumData {
             mbid,
             derived: DerivedAlbumData::default(),
 
-            title: title.unwrap_or_else(|| "Unknown Album".into()),
-            artists: ArtistCredit::new(artists_text, artist_ids),
-
+            title,
+            first_release_date,
             genres,
-            date,
+            artists: ArtistCredit::new(artists_text, artist_ids),
         })
-    });
-
-    Some(album)
+    })
 }
 
-async fn get_track_group(ctx: &UpdateContext, tag: &Tag) -> Option<TrackGroupId> {
+fn get_release(ctx: &UpdateContext, tag: &Tag, file_name: &str) -> ReleaseId {
+    let mbid = tag
+        .get_string(ItemKey::MusicBrainzReleaseId)
+        .and_then(|id| MusicBrainzId::parse_str(id).ok());
+
+    if let Some(mbid) = mbid
+        && let Some(id) = ctx.read_db(|db| db.lookup_release(mbid))
+    {
+        return id;
+    }
+
+    let album = get_album(ctx, tag, file_name);
+    let title = tag
+        .album()
+        .map(Into::into)
+        .unwrap_or_else(|| file_name.to_owned());
+    let artist_ids = get_artists(ctx, tag, true);
+    let artists_text = tag
+        .get_string(ItemKey::AlbumArtist)
+        .or_else(|| tag.get_string(ItemKey::TrackArtist))
+        .map(Into::into);
+    let release_date = get_date(tag);
+
+    ctx.write_db(|db| {
+        if let Some(mbid) = mbid {
+            db.set_mbid_incomplete(mbid, MbidQueryType::Release);
+        }
+
+        db.update_or_insert_release(ReleaseData {
+            mbid,
+            derived: DerivedReleaseData::default(),
+
+            album,
+            songs: Vec::new(),
+
+            title,
+            release_date,
+            artists: ArtistCredit::new(artists_text, artist_ids),
+        })
+    })
+}
+
+async fn get_track_group(ctx: &UpdateContext, tag: &Tag, file_name: &str) -> Option<TrackGroupId> {
     let title: String = tag.album().map(Into::into)?;
     let location_artist: String = tag
         .get_string(ItemKey::AlbumArtist)
@@ -243,10 +301,7 @@ async fn get_track_group(ctx: &UpdateContext, tag: &Tag) -> Option<TrackGroupId>
         ControlFlow::Break(id) => return Some(id),
     };
 
-    let album = get_album(ctx, tag);
-    let artist_ids = get_artists(ctx, tag, true);
-    let artists_text = tag.get_string(ItemKey::AlbumArtist).map(Into::into);
-    let track_count = tag.track_total();
+    let release = get_release(ctx, tag, file_name);
 
     let track_group = ctx.write_db(|db| {
         db.update_or_insert_track_group(TrackGroupData {
@@ -254,12 +309,7 @@ async fn get_track_group(ctx: &UpdateContext, tag: &Tag) -> Option<TrackGroupId>
             location: guard.location(),
             derived: DerivedTrackGroupData::default(),
 
-            album,
-
-            title,
-            track_count,
-
-            artists: ArtistCredit::new(artists_text, artist_ids),
+            release,
         })
     });
 
@@ -323,33 +373,27 @@ async fn load_file(ctx: UpdateContext, path: PathBuf) -> Result<TrackId, LoadFil
         return Err(LoadFileError::MissingTags);
     };
 
-    let song = get_song(&ctx, tag);
-    let track_group = get_track_group(&ctx, tag).await;
+    let file_name = path
+        .file_name()
+        .map_or("Unknown Track".into(), |s| s.to_string_lossy());
 
-    let title = tag.title().map(Into::into);
+    let song = get_song(&ctx, tag, &file_name);
+    let track_group = get_track_group(&ctx, tag, &file_name).await;
+
     let track_number = tag.track();
-    let artist_ids = get_artists(&ctx, tag, false);
-    let artists_text = tag.get_string(ItemKey::AlbumArtist).map(Into::into);
+    let disc_number = tag.disk();
 
     let track = ctx.write_db(|db| {
         db.update_or_insert_track(TrackData {
             provider: ctx.provider().clone(),
             location: guard.location(),
-            derived: DerivedTrackData::default(),
 
             song,
             track_group,
 
-            title: title.unwrap_or_else(|| {
-                path.file_stem()
-                    .expect("load_file needs a file path")
-                    .to_string_lossy()
-                    .into_owned()
-            }),
             length,
             track_number,
-
-            artists: ArtistCredit::new(artists_text, artist_ids),
+            disc_number,
 
             replay_gain: get_replay_gain(tag),
         })

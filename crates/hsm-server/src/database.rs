@@ -1,4 +1,3 @@
-mod musicbrainz;
 mod persistence;
 mod sources;
 mod store;

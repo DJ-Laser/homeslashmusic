@@ -18,12 +18,9 @@ use thiserror::Error;
 
 use crate::{
     audio::NewTrackListEntry,
-    database::{
-        sources::{
-            ArtistLocation, PlaylistLocation, ProviderId, TrackGroupLocation, TrackLocation,
-            UpdateState,
-        },
-        store::releases::{ReleaseData, ReleaseId},
+    database::sources::{
+        ArtistLocation, PlaylistLocation, ProviderId, TrackGroupLocation, TrackLocation,
+        UpdateState,
     },
 };
 
@@ -32,6 +29,7 @@ pub use artist_credit::*;
 pub use artists::*;
 pub use mbid::*;
 pub use playlists::*;
+pub use releases::*;
 pub use search::*;
 pub use songs::*;
 pub use track_groups::*;

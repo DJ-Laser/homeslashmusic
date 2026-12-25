@@ -10,6 +10,7 @@ use musicbrainz_rs::{
         genre::Genre,
         recording::Recording,
         relations::{Relation, RelationContent},
+        release::Release,
         release_group::ReleaseGroup,
     },
 };
@@ -19,7 +20,8 @@ use crate::database::{
     DatabaseHandle,
     store::{
         AlbumData, AlbumId, ArtistCredit, ArtistCreditItem, ArtistData, ArtistId, DatabaseStore,
-        DerivedAlbumData, DerivedArtistData, DerivedSongData, MusicBrainzId, SongData, SongId,
+        DerivedAlbumData, DerivedArtistData, DerivedReleaseData, DerivedSongData, MusicBrainzId,
+        ReleaseData, ReleaseId, SongData, SongId,
     },
 };
 
@@ -98,6 +100,132 @@ fn insert_artist(
     id
 }
 
+fn insert_album(
+    db: &mut DatabaseStore,
+    mbid: MusicBrainzId,
+    mb_release_group: ReleaseGroup,
+    is_complete: bool,
+) -> AlbumId {
+    let artists = get_artists(db, mb_release_group.artist_credit);
+
+    let album = AlbumData {
+        mbid: Some(mbid),
+        derived: DerivedAlbumData::default(),
+
+        title: mb_release_group.title,
+        first_release_date: mb_release_group.first_release_date.map(Into::into),
+        genres: get_genres(mb_release_group.genres),
+
+        artists,
+    };
+
+    let id = db.update_or_insert_album(album);
+    if is_complete {
+        db.complete_mbid_query(mbid);
+    }
+
+    id
+}
+
+fn insert_song(
+    db: &mut DatabaseStore,
+    mbid: MusicBrainzId,
+    mb_recording: Recording,
+    is_complete: bool,
+) -> SongId {
+    let artists = get_artists(db, mb_recording.artist_credit);
+
+    let relationships = if is_complete {
+        get_song_relationships(db, mb_recording.relations)
+    } else {
+        HashMap::new()
+    };
+
+    let song = SongData {
+        mbid: Some(mbid),
+        derived: DerivedSongData::default(),
+
+        title: mb_recording.title,
+        length: mb_recording
+            .length
+            .map(|ms| Duration::from_millis(u64::from(ms))),
+        first_release_date: mb_recording.first_release_date.map(Into::into),
+        genres: get_genres(mb_recording.genres),
+
+        artists,
+
+        relationships,
+    };
+
+    let id = db.update_or_insert_song(song);
+    if is_complete {
+        db.complete_mbid_query(mbid);
+    }
+
+    id
+}
+
+fn insert_release(
+    db: &mut DatabaseStore,
+    mbid: MusicBrainzId,
+    mb_release: Release,
+    is_complete: bool,
+) -> Option<ReleaseId> {
+    let mb_release_group = mb_release.release_group?;
+    let rg_mbid = MusicBrainzId::parse_str(&mb_release_group.id).ok()?;
+
+    let album = db
+        .lookup_album(rg_mbid)
+        .unwrap_or_else(|| insert_album(db, rg_mbid, mb_release_group, false));
+
+    let artists = get_artists(db, mb_release.artist_credit);
+
+    let mut media = mb_release.media.unwrap_or_default();
+    media.sort_by_key(|m| m.position.unwrap_or(u32::MAX));
+
+    let mut songs = Vec::new();
+    for medium in media {
+        let mut tracks = medium.tracks.unwrap_or_default();
+        tracks.sort_by_key(|t| t.position);
+
+        for track in tracks {
+            let Some(recording) = track.recording else {
+                continue;
+            };
+            let Ok(rec_mbid) = MusicBrainzId::parse_str(&recording.id) else {
+                continue;
+            };
+
+            let song_id = db
+                .lookup_song(rec_mbid)
+                .unwrap_or_else(|| insert_song(db, rec_mbid, recording, false));
+
+            if !songs.contains(&song_id) {
+                songs.push(song_id);
+            }
+        }
+    }
+
+    let release = ReleaseData {
+        mbid: Some(mbid),
+        derived: DerivedReleaseData::default(),
+
+        album,
+        songs,
+
+        title: mb_release.title,
+        release_date: mb_release.date.map(Into::into),
+        artists,
+    };
+
+    let id = db.update_or_insert_release(release);
+    if is_complete {
+        db.complete_mbid_query(mbid);
+    }
+
+    Some(id)
+}
+
 pub async fn fetch_artist(
     handle: &DatabaseHandle,
     mbid: MusicBrainzId,
@@ -144,33 +272,6 @@ fn get_artists(
     }
 }
 
-fn insert_album(
-    db: &mut DatabaseStore,
-    mbid: MusicBrainzId,
-    mb_release_group: ReleaseGroup,
-    is_complete: bool,
-) -> AlbumId {
-    let artists = get_artists(db, mb_release_group.artist_credit);
-
-    let album = AlbumData {
-        mbid,
-        derived: DerivedAlbumData::default(),
-
-        title: mb_release_group.title,
-        date: mb_release_group.first_release_date.map(Into::into),
-        genres: get_genres(mb_release_group.genres),
-
-        artists,
-    };
-
-    let id = db.update_or_insert_album(album);
-    if is_complete {
-        db.complete_mbid_query(mbid);
-    }
-
-    id
-}
-
 pub async fn fetch_release_group(
     handle: &DatabaseHandle,
     mbid: MusicBrainzId,
@@ -183,42 +284,24 @@ pub async fn fetch_release_group(
     Ok(())
 }
 
-fn insert_song(
-    db: &mut DatabaseStore,
+pub async fn fetch_release(
+    handle: &DatabaseHandle,
     mbid: MusicBrainzId,
-    mb_recording: Recording,
-    is_complete: bool,
-) -> SongId {
-    let artists = get_artists(db, mb_recording.artist_credit);
+) -> Result<(), MusicBrainzFetchError> {
+    let mb_release = fetch_rate_limited(
+        &mbid,
+        Release::fetch()
+            .with_artists()
+            .with_release_groups()
+            .with_recordings(),
+    )
+    .await?;
 
-    let relationships = if is_complete {
-        get_song_relationships(db, mb_recording.relations)
-    } else {
-        HashMap::new()
-    };
+    handle.write_db(|db| {
+        insert_release(db, mbid, mb_release, true);
+    });
 
-    let song = SongData {
-        mbid,
-        derived: DerivedSongData::default(),
-
-        title: mb_recording.title,
-        length: mb_recording
-            .length
-            .map(|ms| Duration::from_millis(u64::from(ms))),
-        date: mb_recording.first_release_date.map(Into::into),
-        genres: get_genres(mb_recording.genres),
-
-        artists,
-
-        relationships,
-    };
-
-    let id = db.update_or_insert_song(song);
-    if is_complete {
-        db.complete_mbid_query(mbid);
-    }
-
-    id
+    Ok(())
 }
 
 fn get_song_relationships(
@@ -257,7 +340,7 @@ fn get_song_relationships(
         };
 
         let target_id = db
-            .lookup_song(&mbid)
+            .lookup_song(mbid)
             .unwrap_or_else(|| insert_song(db, mbid, *target_recording, false));
 
         let list = relationships.entry(kind).or_default();

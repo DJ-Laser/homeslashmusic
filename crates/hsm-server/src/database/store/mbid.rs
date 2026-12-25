@@ -6,7 +6,7 @@ use smol::channel::Receiver;
 
 use crate::database::{
     DatabaseHandle,
-    musicbrainz::{fetch_artist, fetch_recording, fetch_release_group},
+    sources::musicbrainz::{fetch_artist, fetch_recording, fetch_release, fetch_release_group},
     store::DatabaseStore,
 };
 
@@ -15,6 +15,7 @@ pub use hsm_ipc::MusicBrainzId;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MbidQueryType {
     Recording,
+    Release,
     ReleaseGroup,
     Artist,
 }
@@ -102,6 +103,7 @@ pub async fn fetch_incomplete_mbids(handle: DatabaseHandle, waker: Receiver<()>)
 
         let result = match query_type {
             MbidQueryType::Recording => fetch_recording(&handle, mbid).await,
+            MbidQueryType::Release => fetch_release(&handle, mbid).await,
             MbidQueryType::ReleaseGroup => fetch_release_group(&handle, mbid).await,
             MbidQueryType::Artist => fetch_artist(&handle, mbid).await,
         };

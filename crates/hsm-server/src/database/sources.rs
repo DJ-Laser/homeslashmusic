@@ -1,5 +1,6 @@
 mod context;
 mod local_files;
+pub mod musicbrainz;
 
 use std::{
     collections::{HashMap, HashSet},
