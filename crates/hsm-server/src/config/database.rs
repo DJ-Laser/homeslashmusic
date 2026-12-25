@@ -42,6 +42,8 @@ pub enum SourceConfig {
 pub struct ProviderConfig {
     #[kdl(children_any)]
     pub sources: Vec<SourceConfig>,
+    #[kdl(attr, default = 0)]
+    pub priority: i32,
 }
 
 #[derive(Debug, Clone, PartialEq, KdlNode)]

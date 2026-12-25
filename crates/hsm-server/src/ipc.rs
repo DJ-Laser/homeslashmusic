@@ -8,8 +8,8 @@ use futures_concurrency::concurrent_stream::{ConcurrentStream as _, IntoConcurre
 use hsm_ipc::{
     AlbumDetails, AlbumSummary, ArtistDetails, ArtistSummary, InsertItemSummary, JobId, LoopMode,
     PlaybackState, PlaylistDetails, PlaylistSummary, ProviderId, QueuedTrack, QueuedTrackId,
-    ReleaseDetails, SearchPage, SearchResult, SeekPosition, SingleMode, SongDetails, SongSummary,
-    TrackDetails, TrackGroupDetails, requests, server::RequestHandler,
+    ReleaseDetails, ReleaseSummary, SearchPage, SearchResult, SeekPosition, SingleMode,
+    SongDetails, SongSummary, TrackDetails, TrackGroupDetails, requests, server::RequestHandler,
 };
 use log::{error, info, warn};
 use smol::{
@@ -470,6 +470,13 @@ impl RequestHandler for AppHandle {
         Ok(self.database.search_songs(&query))
     }
 
+    async fn handle_search_releases(
+        &self,
+        requests::SearchReleases(query): requests::SearchReleases,
+    ) -> Result<SearchPage<ReleaseSummary>, hsm_ipc::ProtocolError> {
+        Ok(self.database.search_releases(&query))
+    }
+
     async fn handle_search_albums(
         &self,
         requests::SearchAlbums(query): requests::SearchAlbums,
@@ -601,5 +608,47 @@ impl RequestHandler for AppHandle {
         requests::GetPlaylists(ids): requests::GetPlaylists,
     ) -> Result<Vec<PlaylistDetails>, hsm_ipc::ProtocolError> {
         Ok(self.database.get_playlists(ids))
+    }
+
+    async fn handle_get_song_preferred_track(
+        &self,
+        request: requests::GetSongPreferredTrack,
+    ) -> Result<Option<TrackDetails>, hsm_ipc::ProtocolError> {
+        todo!()
+    }
+
+    async fn handle_get_song_preferred_tracks(
+        &self,
+        request: requests::GetSongPreferredTracks,
+    ) -> Result<Vec<TrackDetails>, hsm_ipc::ProtocolError> {
+        todo!()
+    }
+
+    async fn handle_get_release_preferred_track_group(
+        &self,
+        request: requests::GetReleasePreferredTrackGroup,
+    ) -> Result<Option<TrackGroupDetails>, hsm_ipc::ProtocolError> {
+        todo!()
+    }
+
+    async fn handle_get_release_preferred_track_groups(
+        &self,
+        request: requests::GetReleasePreferredTrackGroups,
+    ) -> Result<Vec<TrackGroupDetails>, hsm_ipc::ProtocolError> {
+        todo!()
+    }
+
+    async fn handle_get_album_preferred_track_group(
+        &self,
+        request: requests::GetAlbumPreferredTrackGroup,
+    ) -> Result<Option<TrackGroupDetails>, hsm_ipc::ProtocolError> {
+        todo!()
+    }
+
+    async fn handle_get_album_preferred_track_groups(
+        &self,
+        request: requests::GetAlbumPreferredTrackGroups,
+    ) -> Result<Vec<TrackGroupDetails>, hsm_ipc::ProtocolError> {
+        todo!()
     }
 }

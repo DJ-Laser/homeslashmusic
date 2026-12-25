@@ -5,9 +5,10 @@ use serde::{Deserialize, Serialize};
 use slotmap::DenseSlotMap;
 
 use crate::database::{
-    sources::{ProviderId, TrackGroupLocation},
+    sources::TrackGroupLocation,
     store::{
-        DatabaseStore, Lookup, MissingDatabaseId, PlaylistId, SongData, SongId, TrackData, TrackId,
+        AlbumData, AlbumId, DatabaseStore, Lookup, MissingDatabaseId, PlaylistId,
+        PreferrenceOverrides, ProviderId, ProviderPriorities, SongData, SongId, TrackData, TrackId,
         releases::{ReleaseData, ReleaseId},
     },
 };
@@ -86,6 +87,9 @@ impl DatabaseStore {
                 &self.track_groups,
                 &mut self.songs,
                 &mut self.releases,
+                &mut self.albums,
+                &self.preference_overrides,
+                &self.provider_priorities,
                 id,
                 inserted,
                 false,
@@ -95,11 +99,18 @@ impl DatabaseStore {
         id
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Best solution until rust supports partially borrowing methods"
+    )]
     pub(super) fn update_track_group_links(
         tracks: &DenseSlotMap<TrackId, TrackData>,
         track_groups: &DenseSlotMap<TrackGroupId, TrackGroupData>,
         songs: &mut DenseSlotMap<SongId, SongData>,
         releases: &mut DenseSlotMap<ReleaseId, ReleaseData>,
+        albums: &mut DenseSlotMap<AlbumId, AlbumData>,
+        preference_overrides: &PreferrenceOverrides,
+        provider_priorities: &ProviderPriorities,
         id: TrackGroupId,
         track_group: &TrackGroupData,
         remove: bool,
@@ -126,6 +137,15 @@ impl DatabaseStore {
                 );
             }
         }
+
+        Self::sort_release_track_groups(
+            track_group.release,
+            track_groups,
+            releases,
+            albums,
+            preference_overrides,
+            provider_priorities,
+        );
     }
 
     pub fn update_or_insert_track_group(&mut self, track_group: TrackGroupData) -> TrackGroupId {
@@ -151,6 +171,9 @@ impl DatabaseStore {
             &self.track_groups,
             &mut self.songs,
             &mut self.releases,
+            &mut self.albums,
+            &self.preference_overrides,
+            &self.provider_priorities,
             id,
             &old_track_group,
             true,
@@ -162,6 +185,9 @@ impl DatabaseStore {
                 &self.track_groups,
                 &mut self.songs,
                 &mut self.releases,
+                &mut self.albums,
+                &self.preference_overrides,
+                &self.provider_priorities,
                 id,
                 updated_track_group,
                 false,
@@ -180,6 +206,9 @@ impl DatabaseStore {
                 &self.track_groups,
                 &mut self.songs,
                 &mut self.releases,
+                &mut self.albums,
+                &self.preference_overrides,
+                &self.provider_priorities,
                 id,
                 &track_group,
                 true,

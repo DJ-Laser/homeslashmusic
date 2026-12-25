@@ -5,9 +5,9 @@ use serde::{Deserialize, Serialize};
 use slotmap::DenseSlotMap;
 
 use crate::database::{
-    sources::{PlaylistLocation, ProviderId},
+    sources::PlaylistLocation,
     store::{
-        AlbumData, AlbumId, DatabaseStore, Lookup, MissingDatabaseId, SongData, SongId,
+        AlbumData, AlbumId, DatabaseStore, Lookup, MissingDatabaseId, ProviderId, SongData, SongId,
         releases::{ReleaseData, ReleaseId},
     },
 };

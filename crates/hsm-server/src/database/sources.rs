@@ -19,41 +19,9 @@ use crate::{
     database::{
         DatabaseHandle,
         sources::context::{MarkedEntity, UpdateContext},
+        store::ProviderId,
     },
 };
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct ProviderId(String);
-
-impl ProviderId {
-    pub fn name(&self) -> &str {
-        &self.0
-    }
-}
-
-impl Display for ProviderId {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.0.fmt(f)
-    }
-}
-
-impl From<ProviderId> for hsm_ipc::ProviderId {
-    fn from(value: ProviderId) -> Self {
-        Self(value.0)
-    }
-}
-
-impl From<hsm_ipc::ProviderId> for ProviderId {
-    fn from(value: hsm_ipc::ProviderId) -> Self {
-        Self(value.0)
-    }
-}
-
-impl PartialEq<hsm_ipc::ProviderId> for ProviderId {
-    fn eq(&self, other: &hsm_ipc::ProviderId) -> bool {
-        self.0 == other.0
-    }
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum TrackLocation {
@@ -200,8 +168,8 @@ pub async fn update_sources(
         )
     });
 
-    for (name, ProviderConfig { sources }) in providers {
-        let provider = ProviderId(name.clone());
+    for (name, ProviderConfig { sources, .. }) in providers {
+        let provider = ProviderId::from_name(name.clone());
 
         if let Some((providers_to_update, tracked_providers)) = &mut provider_update_state {
             if let Some(provider) = providers_to_update.take(&provider) {
@@ -226,8 +194,8 @@ pub async fn update_sources(
             warn!(
                 "Unknown providers requested for update: {}",
                 remaining_to_update
-                    .into_iter()
-                    .map(|p| p.0)
+                    .iter()
+                    .map(ProviderId::name)
                     .collect::<Vec<_>>()
                     .join(", ")
             );

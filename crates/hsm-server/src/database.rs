@@ -21,7 +21,7 @@ use crate::{
     config::database::DatabaseConfig,
     database::{
         persistence::{AutosaveTask, SaveDbError, load_db, save_db, start_autosave_task},
-        store::{DatabaseStore, fetch_incomplete_mbids},
+        store::{DatabaseStore, ProviderPriorities, fetch_incomplete_mbids},
     },
 };
 
@@ -99,6 +99,10 @@ impl DatabaseHandle {
             let mut state = self.0.state.write().unwrap();
             mem::replace(&mut state.config, new_config.clone())
         };
+
+        self.write_db(|db| {
+            db.rebuild_providers(ProviderPriorities::from_config(&new_config));
+        });
 
         if new_config.database_file_path != old_config.database_file_path {
             match save_db(self, new_config.database_file_path.clone()).await {
@@ -389,6 +393,13 @@ impl DatabaseHandle {
         self.read_db(|db| db.search_songs(query))
     }
 
+    pub fn search_releases(
+        &self,
+        query: &hsm_ipc::ReleaseSearchQuery,
+    ) -> hsm_ipc::SearchPage<hsm_ipc::ReleaseSummary> {
+        self.read_db(|db| db.search_releases(query))
+    }
+
     pub fn search_albums(
         &self,
         query: &hsm_ipc::AlbumSearchQuery,
@@ -413,10 +424,11 @@ impl DatabaseHandle {
 
 fn start_database(
     executor: &Arc<Executor<'static>>,
-    store: DatabaseStore,
+    mut store: DatabaseStore,
     config: DatabaseConfig,
     event_tx: async_broadcast::Sender<hsm_ipc::Event>,
 ) -> (DatabaseHandle, AutosaveTask) {
+    store.rebuild_providers(ProviderPriorities::from_config(&config));
     store.check_integrity();
 
     let (mbid_wake_tx, mbid_wake_rx) = channel::bounded(1);

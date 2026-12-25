@@ -10,8 +10,7 @@ use rustc_hash::FxHashMap;
 
 use crate::database::{
     MissingDatabaseId,
-    sources::ProviderId,
-    store::{SEARCH_DEFAULT_LIMIT, SEARCH_MAX_LIMIT},
+    store::{ProviderId, SEARCH_DEFAULT_LIMIT, SEARCH_MAX_LIMIT},
 };
 
 fn normalize_str(s: &str) -> String {

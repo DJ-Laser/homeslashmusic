@@ -3,6 +3,7 @@ mod artist_credit;
 mod artists;
 mod mbid;
 mod playlists;
+mod providers;
 mod releases;
 mod search;
 mod songs;
@@ -19,8 +20,7 @@ use thiserror::Error;
 use crate::{
     audio::NewTrackListEntry,
     database::sources::{
-        ArtistLocation, PlaylistLocation, ProviderId, TrackGroupLocation, TrackLocation,
-        UpdateState,
+        ArtistLocation, PlaylistLocation, TrackGroupLocation, TrackLocation, UpdateState,
     },
 };
 
@@ -29,6 +29,7 @@ pub use artist_credit::*;
 pub use artists::*;
 pub use mbid::*;
 pub use playlists::*;
+pub use providers::*;
 pub use releases::*;
 pub use search::*;
 pub use songs::*;
@@ -115,10 +116,40 @@ pub struct DatabaseStore {
 
     #[serde(skip)]
     lookup: Lookup,
+    #[serde(skip)]
+    provider_priorities: ProviderPriorities,
+    preference_overrides: PreferrenceOverrides,
     mbid_query_state: MbidQueryState,
 }
 
 impl DatabaseStore {
+    pub fn rebuild_providers(&mut self, priorities: ProviderPriorities) {
+        self.provider_priorities = priorities;
+
+        let song_ids: Vec<_> = self.songs.keys().collect();
+        for song_id in song_ids {
+            Self::sort_song_tracks(
+                song_id,
+                &self.tracks,
+                &mut self.songs,
+                &self.preference_overrides,
+                &self.provider_priorities,
+            );
+        }
+
+        let release_ids: Vec<_> = self.releases.keys().collect();
+        for release_id in release_ids {
+            Self::sort_release_track_groups(
+                release_id,
+                &self.track_groups,
+                &mut self.releases,
+                &mut self.albums,
+                &self.preference_overrides,
+                &self.provider_priorities,
+            );
+        }
+    }
+
     pub fn rebuild_derived(&mut self) {
         self.lookup.clear();
 
@@ -142,12 +173,15 @@ impl DatabaseStore {
         }
 
         for (id, track) in &self.tracks {
-            self.lookup.insert_track(&track, id);
+            self.lookup.insert_track(track, id);
             Self::update_track_links(
                 &self.tracks,
                 &mut self.track_groups,
                 &mut self.songs,
-                &self.releases,
+                &mut self.releases,
+                &mut self.albums,
+                &self.preference_overrides,
+                &self.provider_priorities,
                 id,
                 track,
                 false,
@@ -161,6 +195,9 @@ impl DatabaseStore {
                 &self.track_groups,
                 &mut self.songs,
                 &mut self.releases,
+                &mut self.albums,
+                &self.preference_overrides,
+                &self.provider_priorities,
                 id,
                 track_group,
                 false,
@@ -187,9 +224,11 @@ impl DatabaseStore {
                 &self.releases,
                 &mut self.albums,
                 &mut self.artists,
+                &self.preference_overrides,
+                &self.provider_priorities,
                 id,
-                &release,
-                true,
+                release,
+                false,
             );
         }
 

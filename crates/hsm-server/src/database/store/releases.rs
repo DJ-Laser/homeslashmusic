@@ -7,8 +7,8 @@ use slotmap::DenseSlotMap;
 
 use crate::database::store::{
     AlbumData, AlbumId, ArtistCredit, ArtistData, ArtistId, DatabaseStore, Lookup,
-    MissingDatabaseId, PlaylistId, SongData, SongId, TrackData, TrackGroupData, TrackGroupId,
-    TrackId,
+    MissingDatabaseId, PlaylistId, PreferrenceOverrides, ProviderPriorities, SongData, SongId,
+    TrackData, TrackGroupData, TrackGroupId, TrackId,
 };
 
 slotmap::new_key_type! {
@@ -91,6 +91,8 @@ impl DatabaseStore {
                 &self.releases,
                 &mut self.albums,
                 &mut self.artists,
+                &self.preference_overrides,
+                &self.provider_priorities,
                 id,
                 inserted,
                 false,
@@ -100,6 +102,10 @@ impl DatabaseStore {
         id
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Best solution until rust supports partially borrowing methods"
+    )]
     pub(super) fn update_release_links(
         tracks: &DenseSlotMap<TrackId, TrackData>,
         track_groups: &DenseSlotMap<TrackGroupId, TrackGroupData>,
@@ -107,6 +113,8 @@ impl DatabaseStore {
         releases: &DenseSlotMap<ReleaseId, ReleaseData>,
         albums: &mut DenseSlotMap<AlbumId, AlbumData>,
         artists: &mut DenseSlotMap<ArtistId, ArtistData>,
+        preference_overrides: &PreferrenceOverrides,
+        provider_priorities: &ProviderPriorities,
         id: ReleaseId,
         release: &ReleaseData,
         remove: bool,
@@ -117,6 +125,10 @@ impl DatabaseStore {
             } else if !album.derived.releases.contains(&id) {
                 album.derived.releases.push(id);
             }
+        }
+
+        for &song_id in &release.songs {
+            Self::refresh_song_release_album_links(songs, tracks, track_groups, releases, song_id);
         }
 
         for artist_id in release.artists.ids() {
@@ -148,6 +160,15 @@ impl DatabaseStore {
                 }
             }
         }
+
+        Self::sort_album_releases(
+            release.album,
+            track_groups,
+            releases,
+            albums,
+            preference_overrides,
+            provider_priorities,
+        );
     }
 
     pub fn update_or_insert_release(&mut self, release: ReleaseData) -> ReleaseId {
@@ -178,6 +199,8 @@ impl DatabaseStore {
             &self.releases,
             &mut self.albums,
             &mut self.artists,
+            &self.preference_overrides,
+            &self.provider_priorities,
             id,
             &old_release,
             true,
@@ -191,6 +214,8 @@ impl DatabaseStore {
                 &self.releases,
                 &mut self.albums,
                 &mut self.artists,
+                &self.preference_overrides,
+                &self.provider_priorities,
                 id,
                 updated_release,
                 false,
@@ -213,6 +238,8 @@ impl DatabaseStore {
                 &self.releases,
                 &mut self.albums,
                 &mut self.artists,
+                &self.preference_overrides,
+                &self.provider_priorities,
                 id,
                 &release,
                 true,

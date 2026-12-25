@@ -9,9 +9,10 @@ use serde::{Deserialize, Serialize};
 use slotmap::DenseSlotMap;
 
 use crate::database::{
-    sources::{ProviderId, TrackLocation},
+    sources::TrackLocation,
     store::{
-        DatabaseStore, Lookup, MissingDatabaseId, SongData, SongId, TrackGroupData, TrackGroupId,
+        AlbumData, AlbumId, DatabaseStore, Lookup, MissingDatabaseId, PreferrenceOverrides,
+        ProviderId, ProviderPriorities, SongData, SongId, TrackGroupData, TrackGroupId,
         releases::{ReleaseData, ReleaseId},
     },
 };
@@ -112,11 +113,18 @@ impl DatabaseStore {
         self.lookup.track.get(location).copied()
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Best solution until rust supports partially borrowing methods"
+    )]
     pub(super) fn update_track_links(
         tracks: &DenseSlotMap<TrackId, TrackData>,
         track_groups: &mut DenseSlotMap<TrackGroupId, TrackGroupData>,
         songs: &mut DenseSlotMap<SongId, SongData>,
-        releases: &DenseSlotMap<ReleaseId, ReleaseData>,
+        releases: &mut DenseSlotMap<ReleaseId, ReleaseData>,
+        albums: &mut DenseSlotMap<AlbumId, AlbumData>,
+        preference_overrides: &PreferrenceOverrides,
+        provider_priorities: &ProviderPriorities,
         id: TrackId,
         track: &TrackData,
         remove: bool,
@@ -127,6 +135,14 @@ impl DatabaseStore {
             } else if !song.derived.tracks.contains(&id) {
                 song.derived.tracks.push(id);
             }
+
+            Self::sort_song_tracks(
+                track.song,
+                tracks,
+                songs,
+                preference_overrides,
+                provider_priorities,
+            );
         }
 
         if let Some(track_group_id) = track.track_group
@@ -140,6 +156,15 @@ impl DatabaseStore {
             } else if !track_group.derived.tracks.contains(&id) {
                 track_group.derived.tracks.push(id);
             }
+
+            Self::sort_release_track_groups(
+                track_group.release,
+                track_groups,
+                releases,
+                albums,
+                preference_overrides,
+                provider_priorities,
+            );
         }
 
         Self::refresh_song_release_album_links(songs, tracks, track_groups, releases, track.song);
@@ -157,7 +182,10 @@ impl DatabaseStore {
                 &self.tracks,
                 &mut self.track_groups,
                 &mut self.songs,
-                &self.releases,
+                &mut self.releases,
+                &mut self.albums,
+                &self.preference_overrides,
+                &self.provider_priorities,
                 id,
                 inserted,
                 false,
@@ -188,7 +216,10 @@ impl DatabaseStore {
             &self.tracks,
             &mut self.track_groups,
             &mut self.songs,
-            &self.releases,
+            &mut self.releases,
+            &mut self.albums,
+            &self.preference_overrides,
+            &self.provider_priorities,
             id,
             &old_track,
             true,
@@ -199,7 +230,10 @@ impl DatabaseStore {
                 &self.tracks,
                 &mut self.track_groups,
                 &mut self.songs,
-                &self.releases,
+                &mut self.releases,
+                &mut self.albums,
+                &self.preference_overrides,
+                &self.provider_priorities,
                 id,
                 updated_track,
                 false,
@@ -217,7 +251,10 @@ impl DatabaseStore {
                 &self.tracks,
                 &mut self.track_groups,
                 &mut self.songs,
-                &self.releases,
+                &mut self.releases,
+                &mut self.albums,
+                &self.preference_overrides,
+                &self.provider_priorities,
                 id,
                 &track,
                 true,

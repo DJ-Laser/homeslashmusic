@@ -5,7 +5,7 @@ mod sorting;
 
 use hsm_ipc::{
     AlbumSearchQuery, AlbumSummary, ArtistSearchQuery, ArtistSummary, PlaylistSearchQuery,
-    PlaylistSummary, SongSearchQuery, SongSummary,
+    PlaylistSummary, ReleaseSearchQuery, ReleaseSummary, SongSearchQuery, SongSummary,
 };
 
 use crate::database::store::{DatabaseStore, search::engine::SearchEngine};
@@ -21,6 +21,19 @@ impl DatabaseStore {
             |(id, song), key, pat| self.score_song(id, song, key.into(), pat),
             |(id, _)| self.get_song_summary(id),
             Self::sort_song,
+        )
+    }
+
+    pub fn search_releases(
+        &self,
+        query: &ReleaseSearchQuery,
+    ) -> hsm_ipc::SearchPage<ReleaseSummary> {
+        SearchEngine::search(
+            query,
+            &self.releases,
+            |(id, song), key, pat| self.score_release(id, song, key.into(), pat),
+            |(id, _)| self.get_release_summary(id),
+            Self::sort_release,
         )
     }
 
