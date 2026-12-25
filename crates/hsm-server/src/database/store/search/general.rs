@@ -1,44 +1,25 @@
 use hsm_ipc::{
-    AlbumFilterKey, AlbumOrTrackGroup, AlbumOrTrackGroupFilterKey, AlbumOrTrackGroupSearchQuery,
-    AlbumOrTrackGroupSortKey, ArtistFilterKey, GeneralFilterKey, GeneralSearchQuery,
-    GeneralSortKey, InsertItemFilterKey, InsertItemSearchQuery, InsertItemSortKey,
-    InsertItemSummary, PlaylistFilterKey, SearchQuery as _, SearchResult, SongFilterKey,
-    SongOrTrack, SongOrTrackFilterKey, SongOrTrackSearchQuery, SongOrTrackSortKey, TrackFilterKey,
-    TrackGroupFilterKey,
+    AlbumFilterKeyView, ArtistFilterKeyView, GeneralFilterKey, GeneralSearchQuery, GeneralSortKey,
+    InsertItemFilterKey, InsertItemSearchQuery, InsertItemSortKey, InsertItemSummary,
+    PlaylistFilterKeyView, ReleaseFilterKeyView, SearchQuery as _, SearchResult, SongFilterKeyView,
 };
 
 use crate::database::store::{DatabaseStore, search::SearchEngine};
 
 fn title_or_name(res: &SearchResult) -> &str {
     match res {
-        SearchResult::Track(t) => &t.title,
         SearchResult::Song(s) => &s.title,
-        SearchResult::TrackGroup(g) => &g.title,
+        SearchResult::Release(r) => &r.title,
         SearchResult::Album(a) => &a.title,
         SearchResult::Artist(a) => a.sort_name.as_deref().unwrap_or(&a.name),
         SearchResult::Playlist(p) => &p.title,
     }
 }
 
-fn song_or_track_title(res: &SongOrTrack) -> &str {
-    match res {
-        SongOrTrack::Track(t) => &t.title,
-        SongOrTrack::Song(s) => &s.title,
-    }
-}
-
-fn album_or_group_title(res: &AlbumOrTrackGroup) -> &str {
-    match res {
-        AlbumOrTrackGroup::TrackGroup(g) => &g.title,
-        AlbumOrTrackGroup::Album(a) => &a.title,
-    }
-}
-
 fn insert_item_title(res: &InsertItemSummary) -> &str {
     match res {
-        InsertItemSummary::Track(t) => &t.title,
         InsertItemSummary::Song(s) => &s.title,
-        InsertItemSummary::TrackGroup(g) => &g.title,
+        InsertItemSummary::Release(r) => &r.title,
         InsertItemSummary::Album(a) => &a.title,
         InsertItemSummary::Playlist(p) => &p.title,
     }
@@ -50,56 +31,53 @@ impl DatabaseStore {
 
         let mut scored: Vec<(SearchResult, u32)> = Vec::new();
 
-        self.search_songs_or_tracks_or_into(
+        self.search_songs_into(
             &mut engine,
             |key| match key {
-                GeneralFilterKey::Any => Some(SongFilterKey::TitleArtist),
-                GeneralFilterKey::TitleOrName => Some(SongFilterKey::Title),
-                GeneralFilterKey::Artist => Some(SongFilterKey::Artist),
-                GeneralFilterKey::Genre => Some(SongFilterKey::Genre),
-                GeneralFilterKey::Provider => Some(SongFilterKey::Provider),
-            },
-            |key| match key {
-                GeneralFilterKey::Any => Some(TrackFilterKey::TitleGroupArtist),
-                GeneralFilterKey::TitleOrName => Some(TrackFilterKey::Title),
-                GeneralFilterKey::Artist => Some(TrackFilterKey::Artist),
-                GeneralFilterKey::Genre => None,
-                GeneralFilterKey::Provider => Some(TrackFilterKey::Provider),
+                GeneralFilterKey::Any(filter) => Some(SongFilterKeyView::TitleArtist(filter)),
+                GeneralFilterKey::TitleOrName(filter) => Some(SongFilterKeyView::Title(filter)),
+                GeneralFilterKey::Artist(filter) => Some(SongFilterKeyView::Artist(filter)),
+                GeneralFilterKey::Genre(filter) => Some(SongFilterKeyView::Genre(filter)),
+                GeneralFilterKey::Provider(filter) => Some(SongFilterKeyView::Provider(filter)),
             },
             SearchResult::Song,
-            SearchResult::Track,
             &mut scored,
         );
 
-        self.search_albums_or_track_groups_into(
+        self.search_releases_into(
             &mut engine,
             |key| match key {
-                GeneralFilterKey::Any => Some(AlbumFilterKey::TitleArtist),
-                GeneralFilterKey::TitleOrName => Some(AlbumFilterKey::Title),
-                GeneralFilterKey::Artist => Some(AlbumFilterKey::Artist),
-                GeneralFilterKey::Genre => Some(AlbumFilterKey::Genre),
-                GeneralFilterKey::Provider => Some(AlbumFilterKey::Provider),
+                GeneralFilterKey::Any(filter) => Some(ReleaseFilterKeyView::TitleArtist(filter)),
+                GeneralFilterKey::TitleOrName(filter) => Some(ReleaseFilterKeyView::Title(filter)),
+                GeneralFilterKey::Artist(filter) => Some(ReleaseFilterKeyView::Artist(filter)),
+                GeneralFilterKey::Genre(filter) => Some(ReleaseFilterKeyView::Genre(filter)),
+                GeneralFilterKey::Provider(filter) => Some(ReleaseFilterKeyView::Provider(filter)),
             },
+            SearchResult::Release,
+            &mut scored,
+        );
+
+        self.search_albums_into(
+            &mut engine,
             |key| match key {
-                GeneralFilterKey::Any => Some(TrackGroupFilterKey::TitleArtist),
-                GeneralFilterKey::TitleOrName => Some(TrackGroupFilterKey::Title),
-                GeneralFilterKey::Artist => Some(TrackGroupFilterKey::Artist),
-                GeneralFilterKey::Genre => None,
-                GeneralFilterKey::Provider => Some(TrackGroupFilterKey::Provider),
+                GeneralFilterKey::Any(filter) => Some(AlbumFilterKeyView::TitleArtist(filter)),
+                GeneralFilterKey::TitleOrName(filter) => Some(AlbumFilterKeyView::Title(filter)),
+                GeneralFilterKey::Artist(filter) => Some(AlbumFilterKeyView::Artist(filter)),
+                GeneralFilterKey::Genre(filter) => Some(AlbumFilterKeyView::Genre(filter)),
+                GeneralFilterKey::Provider(filter) => Some(AlbumFilterKeyView::Provider(filter)),
             },
             SearchResult::Album,
-            SearchResult::TrackGroup,
             &mut scored,
         );
 
         self.search_artists_into(
             &mut engine,
             |key| match key {
-                GeneralFilterKey::Any
-                | GeneralFilterKey::TitleOrName
-                | GeneralFilterKey::Artist => Some(ArtistFilterKey::Name),
-                GeneralFilterKey::Genre => Some(ArtistFilterKey::Genre),
-                GeneralFilterKey::Provider => Some(ArtistFilterKey::Provider),
+                GeneralFilterKey::Any(filter)
+                | GeneralFilterKey::TitleOrName(filter)
+                | GeneralFilterKey::Artist(filter) => Some(ArtistFilterKeyView::Name(filter)),
+                GeneralFilterKey::Genre(filter) => Some(ArtistFilterKeyView::Genre(filter)),
+                GeneralFilterKey::Provider(filter) => Some(ArtistFilterKeyView::Provider(filter)),
             },
             SearchResult::Artist,
             &mut scored,
@@ -108,87 +86,19 @@ impl DatabaseStore {
         self.search_playlists_into(
             &mut engine,
             |key| match key {
-                GeneralFilterKey::Any | GeneralFilterKey::TitleOrName => {
-                    Some(PlaylistFilterKey::Title)
+                GeneralFilterKey::Any(filter) | GeneralFilterKey::TitleOrName(filter) => {
+                    Some(PlaylistFilterKeyView::Title(filter))
                 }
-                GeneralFilterKey::Artist => None, // scores 0 instead of rejecting
-                GeneralFilterKey::Genre => Some(PlaylistFilterKey::Genre),
-                GeneralFilterKey::Provider => Some(PlaylistFilterKey::Provider),
+                GeneralFilterKey::Artist(_) => None,
+                GeneralFilterKey::Genre(filter) => Some(PlaylistFilterKeyView::Genre(filter)),
+                GeneralFilterKey::Provider(filter) => Some(PlaylistFilterKeyView::Provider(filter)),
             },
             SearchResult::Playlist,
             &mut scored,
         );
 
         engine.sort(scored, |a, b| match query.sort() {
-            GeneralSortKey::Unspecified | GeneralSortKey::Title => {
-                title_or_name(a).cmp(title_or_name(b))
-            }
-        })
-    }
-
-    pub fn search_songs_or_tracks(
-        &self,
-        query: &SongOrTrackSearchQuery,
-    ) -> hsm_ipc::SearchPage<SongOrTrack> {
-        let mut engine = SearchEngine::new(query);
-        let mut scored = Vec::new();
-
-        self.search_songs_or_tracks_or_into(
-            &mut engine,
-            |key| match key {
-                SongOrTrackFilterKey::TitleAlbumArtist => Some(SongFilterKey::TitleArtist),
-                SongOrTrackFilterKey::Title => Some(SongFilterKey::Title),
-                SongOrTrackFilterKey::Artist => Some(SongFilterKey::Artist),
-                SongOrTrackFilterKey::Provider => Some(SongFilterKey::Provider),
-            },
-            |key| match key {
-                SongOrTrackFilterKey::TitleAlbumArtist => Some(TrackFilterKey::TitleGroupArtist),
-                SongOrTrackFilterKey::Title => Some(TrackFilterKey::Title),
-                SongOrTrackFilterKey::Artist => Some(TrackFilterKey::Artist),
-                SongOrTrackFilterKey::Provider => Some(TrackFilterKey::Provider),
-            },
-            SongOrTrack::Song,
-            SongOrTrack::Track,
-            &mut scored,
-        );
-
-        engine.sort(scored, |a, b| match query.sort() {
-            SongOrTrackSortKey::Unspecified | SongOrTrackSortKey::Title => {
-                song_or_track_title(a).cmp(song_or_track_title(b))
-            }
-        })
-    }
-
-    pub fn search_albums_or_track_groups(
-        &self,
-        query: &AlbumOrTrackGroupSearchQuery,
-    ) -> hsm_ipc::SearchPage<AlbumOrTrackGroup> {
-        let mut engine = SearchEngine::new(query);
-        let mut scored = Vec::new();
-
-        self.search_albums_or_track_groups_into(
-            &mut engine,
-            |key| match key {
-                AlbumOrTrackGroupFilterKey::TitleArtist => Some(AlbumFilterKey::TitleArtist),
-                AlbumOrTrackGroupFilterKey::Title => Some(AlbumFilterKey::Title),
-                AlbumOrTrackGroupFilterKey::Artist => Some(AlbumFilterKey::Artist),
-                AlbumOrTrackGroupFilterKey::Provider => Some(AlbumFilterKey::Provider),
-            },
-            |key| match key {
-                AlbumOrTrackGroupFilterKey::TitleArtist => Some(TrackGroupFilterKey::TitleArtist),
-                AlbumOrTrackGroupFilterKey::Title => Some(TrackGroupFilterKey::Title),
-                AlbumOrTrackGroupFilterKey::Artist => Some(TrackGroupFilterKey::Artist),
-                AlbumOrTrackGroupFilterKey::Provider => Some(TrackGroupFilterKey::Provider),
-            },
-            AlbumOrTrackGroup::Album,
-            AlbumOrTrackGroup::TrackGroup,
-            &mut scored,
-        );
-
-        engine.sort(scored, |a, b| match query.sort() {
-            AlbumOrTrackGroupSortKey::Unspecified | AlbumOrTrackGroupSortKey::Title => {
-                album_or_group_title(a).cmp(album_or_group_title(b))
-            }
+            GeneralSortKey::Title => title_or_name(a).cmp(title_or_name(b)),
         })
     }
 
@@ -199,66 +109,65 @@ impl DatabaseStore {
         let mut engine = SearchEngine::new(query);
         let mut scored = Vec::new();
 
-        self.search_songs_or_tracks_or_into(
+        self.search_songs_into(
             &mut engine,
             |key| match key {
-                InsertItemFilterKey::Any => Some(SongFilterKey::TitleArtist),
-                InsertItemFilterKey::Title => Some(SongFilterKey::Title),
-                InsertItemFilterKey::Artist => Some(SongFilterKey::Artist),
-                InsertItemFilterKey::Genre => Some(SongFilterKey::Genre),
-                InsertItemFilterKey::Provider => Some(SongFilterKey::Provider),
-            },
-            |key| match key {
-                InsertItemFilterKey::Any => Some(TrackFilterKey::TitleGroupArtist),
-                InsertItemFilterKey::Title => Some(TrackFilterKey::Title),
-                InsertItemFilterKey::Artist => Some(TrackFilterKey::Artist),
-                InsertItemFilterKey::Genre => None,
-                InsertItemFilterKey::Provider => Some(TrackFilterKey::Provider),
+                InsertItemFilterKey::Any(filter) => Some(SongFilterKeyView::TitleArtist(filter)),
+                InsertItemFilterKey::Title(filter) => Some(SongFilterKeyView::Title(filter)),
+                InsertItemFilterKey::Artist(filter) => Some(SongFilterKeyView::Artist(filter)),
+                InsertItemFilterKey::Genre(filter) => Some(SongFilterKeyView::Genre(filter)),
+                InsertItemFilterKey::Provider(filter) => Some(SongFilterKeyView::Provider(filter)),
             },
             InsertItemSummary::Song,
-            InsertItemSummary::Track,
             &mut scored,
         );
 
-        self.search_albums_or_track_groups_into(
+        self.search_releases_into(
             &mut engine,
             |key| match key {
-                InsertItemFilterKey::Any => Some(AlbumFilterKey::TitleArtist),
-                InsertItemFilterKey::Title => Some(AlbumFilterKey::Title),
-                InsertItemFilterKey::Artist => Some(AlbumFilterKey::Artist),
-                InsertItemFilterKey::Genre => Some(AlbumFilterKey::Genre),
-                InsertItemFilterKey::Provider => Some(AlbumFilterKey::Provider),
+                InsertItemFilterKey::Any(filter) => Some(ReleaseFilterKeyView::TitleArtist(filter)),
+                InsertItemFilterKey::Title(filter) => Some(ReleaseFilterKeyView::Title(filter)),
+                InsertItemFilterKey::Artist(filter) => Some(ReleaseFilterKeyView::Artist(filter)),
+                InsertItemFilterKey::Genre(filter) => Some(ReleaseFilterKeyView::Genre(filter)),
+                InsertItemFilterKey::Provider(filter) => {
+                    Some(ReleaseFilterKeyView::Provider(filter))
+                }
             },
+            InsertItemSummary::Release,
+            &mut scored,
+        );
+
+        self.search_albums_into(
+            &mut engine,
             |key| match key {
-                InsertItemFilterKey::Any => Some(TrackGroupFilterKey::TitleArtist),
-                InsertItemFilterKey::Title => Some(TrackGroupFilterKey::Title),
-                InsertItemFilterKey::Artist => Some(TrackGroupFilterKey::Artist),
-                InsertItemFilterKey::Genre => None,
-                InsertItemFilterKey::Provider => Some(TrackGroupFilterKey::Provider),
+                InsertItemFilterKey::Any(filter) => Some(AlbumFilterKeyView::TitleArtist(filter)),
+                InsertItemFilterKey::Title(filter) => Some(AlbumFilterKeyView::Title(filter)),
+                InsertItemFilterKey::Artist(filter) => Some(AlbumFilterKeyView::Artist(filter)),
+                InsertItemFilterKey::Genre(filter) => Some(AlbumFilterKeyView::Genre(filter)),
+                InsertItemFilterKey::Provider(filter) => Some(AlbumFilterKeyView::Provider(filter)),
             },
             InsertItemSummary::Album,
-            InsertItemSummary::TrackGroup,
             &mut scored,
         );
 
         self.search_playlists_into(
             &mut engine,
             |key| match key {
-                InsertItemFilterKey::Any | InsertItemFilterKey::Title => {
-                    Some(PlaylistFilterKey::Title)
+                InsertItemFilterKey::Any(filter) | InsertItemFilterKey::Title(filter) => {
+                    Some(PlaylistFilterKeyView::Title(filter))
                 }
-                InsertItemFilterKey::Artist => None, // scores 0 instead of rejecting
-                InsertItemFilterKey::Genre => Some(PlaylistFilterKey::Genre),
-                InsertItemFilterKey::Provider => Some(PlaylistFilterKey::Provider),
+                InsertItemFilterKey::Artist(_) => None,
+                InsertItemFilterKey::Genre(filter) => Some(PlaylistFilterKeyView::Genre(filter)),
+                InsertItemFilterKey::Provider(filter) => {
+                    Some(PlaylistFilterKeyView::Provider(filter))
+                }
             },
             InsertItemSummary::Playlist,
             &mut scored,
         );
 
         engine.sort(scored, |a, b| match query.sort() {
-            InsertItemSortKey::Unspecified | InsertItemSortKey::Title => {
-                insert_item_title(a).cmp(insert_item_title(b))
-            }
+            InsertItemSortKey::Title => insert_item_title(a).cmp(insert_item_title(b)),
         })
     }
 }

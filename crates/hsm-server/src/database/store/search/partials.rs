@@ -1,31 +1,12 @@
 use hsm_ipc::{
     AlbumFilterKeyView, AlbumSummary, ArtistFilterKeyView, ArtistSummary, PlaylistFilterKeyView,
-    PlaylistSummary, SearchQuery, SongFilterKeyView, SongSummary, TrackFilterKeyView,
-    TrackGroupFilterKeyView, TrackGroupSummary, TrackSummary,
+    PlaylistSummary, ReleaseFilterKeyView, ReleaseSummary, SearchQuery, SongFilterKeyView,
+    SongSummary,
 };
 
 use crate::database::store::{DatabaseStore, search::SearchEngine};
 
 impl DatabaseStore {
-    pub fn search_tracks_into<Q>(
-        &self,
-        engine: &mut SearchEngine<Q>,
-        map_key: impl Fn(&Q::FilterKey) -> Option<TrackFilterKeyView<'_>>,
-        map_out: impl Fn(TrackSummary) -> Q::Output,
-        out: &mut Vec<(Q::Output, u32)>,
-    ) where
-        Q: SearchQuery,
-    {
-        engine.search_into(
-            &self.tracks,
-            |(id, track), key, scorer| {
-                map_key(key).map_or(Some(0), |k| self.score_track(id, track, k, scorer))
-            },
-            |(id, track)| map_out(self.track_summary(id, track)),
-            out,
-        );
-    }
-
     pub fn search_songs_into<Q>(
         &self,
         engine: &mut SearchEngine<Q>,
@@ -40,28 +21,26 @@ impl DatabaseStore {
             |(id, song), key, scorer| {
                 map_key(key).map_or(Some(0), |k| self.score_song(id, song, k, scorer))
             },
-            |(id, song)| map_out(Self::song_summary(id, song)),
+            |(id, _)| self.get_song_summary(id).map(&map_out),
             out,
         );
     }
 
-    pub fn search_track_groups_into<Q>(
+    pub fn search_releases_into<Q>(
         &self,
         engine: &mut SearchEngine<Q>,
-        map_key: impl Fn(&Q::FilterKey) -> Option<TrackGroupFilterKeyView<'_>>,
-        map_out: impl Fn(TrackGroupSummary) -> Q::Output,
+        map_key: impl Fn(&Q::FilterKey) -> Option<ReleaseFilterKeyView<'_>>,
+        map_out: impl Fn(ReleaseSummary) -> Q::Output,
         out: &mut Vec<(Q::Output, u32)>,
     ) where
         Q: SearchQuery,
     {
         engine.search_into(
-            &self.track_groups,
-            |(id, track_group), key, scorer| {
-                map_key(key).map_or(Some(0), |k| {
-                    self.score_track_group(id, track_group, k, scorer)
-                })
+            &self.releases,
+            |(id, song), key, scorer| {
+                map_key(key).map_or(Some(0), |k| self.score_release(id, song, k, scorer))
             },
-            |(id, track_group)| map_out(self.track_group_summary(id, track_group)),
+            |(id, _)| self.get_release_summary(id).map(&map_out),
             out,
         );
     }
@@ -80,7 +59,7 @@ impl DatabaseStore {
             |(id, album), key, scorer| {
                 map_key(key).map_or(Some(0), |k| self.score_album(id, album, k, scorer))
             },
-            |(id, album)| map_out(Self::album_summary(id, album)),
+            |(id, _)| self.get_album_summary(id).map(&map_out),
             out,
         );
     }
@@ -99,7 +78,7 @@ impl DatabaseStore {
             |(id, artist), key, scorer| {
                 map_key(key).map_or(Some(0), |k| self.score_artist(id, artist, k, scorer))
             },
-            |(id, artist)| map_out(Self::artist_summary(id, artist)),
+            |(id, _)| self.get_artist_summary(id).map(&map_out),
             out,
         );
     }
@@ -118,7 +97,7 @@ impl DatabaseStore {
             |(id, playlist), key, scorer| {
                 map_key(key).and_then(|k| Self::score_playlist(id, playlist, k, scorer))
             },
-            |(id, playlist)| map_out(Self::playlist_summary(id, playlist)),
+            |(id, _)| self.get_playlist_summary(id).map(&map_out),
             out,
         );
     }

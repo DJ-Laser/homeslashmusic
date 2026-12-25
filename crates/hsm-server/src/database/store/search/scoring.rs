@@ -1,116 +1,15 @@
 use hsm_ipc::{
-    AlbumFilterKeyView, ArtistFilterKeyView, PlaylistFilterKeyView, SongFilterKeyView,
-    TrackFilterKeyView, TrackGroupFilterKeyView,
+    AlbumFilterKeyView, ArtistFilterKeyView, PlaylistFilterKeyView, ReleaseFilterKeyView,
+    SongFilterKeyView,
 };
 use log::error;
 
 use crate::database::store::{
-    AlbumData, AlbumId, ArtistData, ArtistId, DatabaseStore, PlaylistData, PlaylistId, SongData,
-    SongId, TrackData, TrackGroupData, TrackGroupId, TrackId, search::engine::ItemScorer,
+    AlbumData, AlbumId, ArtistData, ArtistId, DatabaseStore, PlaylistData, PlaylistId, ReleaseId,
+    SongData, SongId, releases::ReleaseData, search::engine::ItemScorer,
 };
 
 impl DatabaseStore {
-    pub(super) fn score_track<'a>(
-        &self,
-        id: TrackId,
-        track: &TrackData,
-        key: TrackFilterKeyView<'a>,
-        scorer: &mut ItemScorer<'a>,
-    ) -> Option<u32> {
-        match key {
-            TrackFilterKeyView::Title(filter) => scorer.score_str(filter, &track.title),
-            TrackFilterKeyView::Artist(filter) => {
-                let artists_text = track.artists.text();
-                scorer.score_optional(filter, artists_text.as_deref())
-            }
-            TrackFilterKeyView::TrackGroup(filter) => {
-                let group_title = track.track_group.and_then(|gid| {
-                    self.get_track_group(gid)
-                        .inspect_err(|err| {
-                            error!("Failed to resolve track group for track {id}: {err}");
-                        })
-                        .ok()
-                        .map(|g| g.title.as_str())
-                });
-
-                scorer.score_optional(filter, group_title)
-            }
-            TrackFilterKeyView::Provider(filter) => {
-                scorer.score_provider(filter, Some(&track.provider))
-            }
-            TrackFilterKeyView::Song(filter) => {
-                let song_title = track.song.and_then(|sid| {
-                    self.get_song(sid)
-                        .inspect_err(|err| {
-                            error!("Failed to resolve song for track {id}: {err}");
-                        })
-                        .ok()
-                        .map(|s| s.title.as_str())
-                });
-
-                scorer.score_optional(filter, song_title)
-            }
-            TrackFilterKeyView::TitleGroupArtist(filter) => {
-                let artists_text = track.artists.text();
-                let group_title = track.track_group.and_then(|gid| {
-                    self.get_track_group(gid)
-                        .inspect_err(|err| {
-                            error!("Failed to resolve track group for track {id}: {err}");
-                        })
-                        .ok()
-                        .map(|g| g.title.as_str())
-                });
-
-                scorer.score_combined(
-                    filter,
-                    [
-                        Some(track.title.as_str()),
-                        group_title,
-                        artists_text.as_deref(),
-                    ],
-                )
-            }
-        }
-    }
-
-    pub(super) fn score_track_group<'a>(
-        &self,
-        id: TrackGroupId,
-        track_group: &TrackGroupData,
-        key: TrackGroupFilterKeyView<'a>,
-        scorer: &mut ItemScorer<'a>,
-    ) -> Option<u32> {
-        match key {
-            TrackGroupFilterKeyView::Title(filter) => scorer.score_str(filter, &track_group.title),
-            TrackGroupFilterKeyView::Artist(filter) => {
-                let artists_text = track_group.artists.text();
-                scorer.score_optional(filter, artists_text.as_deref())
-            }
-            TrackGroupFilterKeyView::Album(filter) => {
-                let album_title = track_group.album.and_then(|aid| {
-                    self.get_album(aid)
-                        .inspect_err(|err| {
-                            error!("Failed to resolve album for track group {id}: {err}");
-                        })
-                        .ok()
-                        .map(|a| a.title.as_str())
-                });
-                scorer.score_optional(filter, album_title)
-            }
-            TrackGroupFilterKeyView::Provider(filter) => {
-                scorer.score_provider(filter, Some(&track_group.provider))
-            }
-            TrackGroupFilterKeyView::TitleArtist(filter) => {
-                let artists_text = track_group.artists.text();
-
-                scorer.score_combined(
-                    filter,
-                    [Some(track_group.title.as_str()), artists_text.as_deref()],
-                )
-            }
-        }
-    }
-
     pub(super) fn score_song<'a>(
         &self,
         id: SongId,
@@ -120,6 +19,28 @@ impl DatabaseStore {
     ) -> Option<u32> {
         match key {
             SongFilterKeyView::Title(filter) => scorer.score_str(filter, &song.title),
+            SongFilterKeyView::Release(filter) => scorer.score_many(
+                filter,
+                song.derived.in_releases().iter().filter_map(|&rid| {
+                    self.get_release(rid)
+                        .inspect_err(|err| {
+                            error!("Failed to resolve track for song {id}: {err}");
+                        })
+                        .map(|album| album.title.as_str())
+                        .ok()
+                }),
+            ),
+            SongFilterKeyView::Album(filter) => scorer.score_many(
+                filter,
+                song.derived.in_albums().iter().filter_map(|&aid| {
+                    self.get_album(aid)
+                        .inspect_err(|err| {
+                            error!("Failed to resolve track for song {id}: {err}");
+                        })
+                        .map(|album| album.title.as_str())
+                        .ok()
+                }),
+            ),
             SongFilterKeyView::Artist(filter) => {
                 let artists_text = song.artists.text();
                 scorer.score_optional(filter, artists_text.as_deref())
@@ -146,6 +67,61 @@ impl DatabaseStore {
         }
     }
 
+    pub(super) fn score_release<'a>(
+        &self,
+        id: ReleaseId,
+        release: &ReleaseData,
+        key: ReleaseFilterKeyView<'a>,
+        scorer: &mut ItemScorer<'a>,
+    ) -> Option<u32> {
+        match key {
+            ReleaseFilterKeyView::Title(filter) => scorer.score_str(filter, &release.title),
+            ReleaseFilterKeyView::Album(filter) => {
+                let album_title = self
+                    .get_album(release.album)
+                    .inspect_err(|err| {
+                        error!("Failed to resolve album for release {id}: {err}");
+                    })
+                    .map(|album| album.title.as_str())
+                    .ok();
+                scorer.score_optional(filter, album_title)
+            }
+            ReleaseFilterKeyView::Artist(filter) => {
+                let artists_text = release.artists.text();
+                scorer.score_optional(filter, artists_text.as_deref())
+            }
+            ReleaseFilterKeyView::Genre(filter) => {
+                let genres = self
+                    .get_album(release.album)
+                    .inspect_err(|err| {
+                        error!("Failed to resolve album for release {id}: {err}");
+                    })
+                    .map(|album| album.genres.as_slice())
+                    .unwrap_or(&[]);
+                scorer.score_many(filter, genres.iter().map(String::as_str))
+            }
+            ReleaseFilterKeyView::Provider(filter) => {
+                let providers = release.derived.track_groups().iter().filter_map(|&gid| {
+                    self.get_track_group(gid)
+                        .inspect_err(|err| {
+                            error!("Failed to resolve track group for release {id}: {err}");
+                        })
+                        .ok()
+                        .map(|g| &g.provider)
+                });
+                scorer.score_providers(filter, providers)
+            }
+            ReleaseFilterKeyView::TitleArtist(filter) => {
+                let artists_text = release.artists.text();
+
+                scorer.score_combined(
+                    filter,
+                    [Some(release.title.as_str()), artists_text.as_deref()],
+                )
+            }
+        }
+    }
+
     pub(super) fn score_album<'a>(
         &self,
         id: AlbumId,
@@ -163,13 +139,23 @@ impl DatabaseStore {
                 scorer.score_many(filter, album.genres.iter().map(String::as_str))
             }
             AlbumFilterKeyView::Provider(filter) => {
-                let providers = album.derived.track_groups().iter().filter_map(|&gid| {
-                    self.get_track_group(gid)
+                let providers = album.derived.releases().iter().flat_map(|&rid| {
+                    let track_groups = self
+                        .get_release(rid)
                         .inspect_err(|err| {
-                            error!("Failed to resolve track group for album {id}: {err}");
+                            error!("Failed to resolve release for album {id}: {err}");
                         })
-                        .ok()
-                        .map(|g| &g.provider)
+                        .map(|r| r.derived.track_groups().as_slice())
+                        .unwrap_or(&[]);
+
+                    track_groups.iter().filter_map(move |&gid| {
+                        self.get_track_group(gid)
+                            .inspect_err(|err| {
+                                error!("Failed to resolve track group for release {rid}: {err}");
+                            })
+                            .ok()
+                            .map(|g| &g.provider)
+                    })
                 });
                 scorer.score_providers(filter, providers)
             }
@@ -197,28 +183,84 @@ impl DatabaseStore {
                 scorer.score_many(filter, artist.genres.iter().map(String::as_str))
             }
             ArtistFilterKeyView::Provider(filter) => {
-                let providers = artist
-                    .derived
-                    .tracks()
-                    .iter()
-                    .filter_map(|&tid| {
+                let artist_providers = artist.providers.iter();
+
+                let song_providers = artist.derived.songs().iter().flat_map(|&sid| {
+                    let tracks = self
+                        .get_song(sid)
+                        .inspect_err(|err| {
+                            error!("Failed to resolve song for artist {id}: {err}");
+                        })
+                        .map(|s| s.derived.tracks().as_slice())
+                        .unwrap_or(&[]);
+
+                    tracks.iter().filter_map(move |&tid| {
                         self.get_track(tid)
                             .inspect_err(|err| {
-                                error!("Failed to resolve track for artist {id}: {err}");
+                                error!("Failed to resolve track for song {sid}: {err}");
                             })
                             .ok()
                             .map(|t| &t.provider)
                     })
-                    .chain(artist.derived.track_groups().iter().filter_map(|&gid| {
+                });
+
+                let release_providers = artist.derived.releases().iter().flat_map(|&rid| {
+                    let groups = self
+                        .get_release(rid)
+                        .inspect_err(|err| {
+                            error!("Failed to resolve release for artist {id}: {err}");
+                        })
+                        .map(|r| r.derived.track_groups().as_slice())
+                        .unwrap_or(&[]);
+
+                    groups.iter().filter_map(move |&gid| {
                         self.get_track_group(gid)
                             .inspect_err(|err| {
-                                error!("Failed to resolve track group for artist {id}: {err}");
+                                error!("Failed to resolve track group for release {rid}: {err}");
                             })
                             .ok()
                             .map(|g| &g.provider)
-                    }));
+                    })
+                });
 
-                scorer.score_providers(filter, providers)
+                let album_providers = artist.derived.albums().iter().flat_map(|&aid| {
+                    let releases = self
+                        .get_album(aid)
+                        .inspect_err(|err| {
+                            error!("Failed to resolve album for artist {id}: {err}");
+                        })
+                        .map(|a| a.derived.releases().as_slice())
+                        .unwrap_or(&[]);
+
+                    releases.iter().flat_map(move |&rid| {
+                        let groups = self
+                            .get_release(rid)
+                            .inspect_err(|err| {
+                                error!("Failed to resolve release for album {aid}: {err}");
+                            })
+                            .map(|r| r.derived.track_groups().as_slice())
+                            .unwrap_or(&[]);
+
+                        groups.iter().filter_map(move |&gid| {
+                            self.get_track_group(gid)
+                                .inspect_err(|err| {
+                                    error!(
+                                        "Failed to resolve track group for release {rid}: {err}"
+                                    );
+                                })
+                                .ok()
+                                .map(|g| &g.provider)
+                        })
+                    })
+                });
+
+                scorer.score_providers(
+                    filter,
+                    artist_providers
+                        .chain(song_providers)
+                        .chain(release_providers)
+                        .chain(album_providers),
+                )
             }
         }
     }

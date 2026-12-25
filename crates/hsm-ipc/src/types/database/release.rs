@@ -59,6 +59,7 @@ search_query! {
         Title(StringFilter),
         Artist(StringFilter),
         Album(StringFilter),
+        Genre(StringFilter),
         Provider(ProviderFilter),
     },
     sort_key: ReleaseSortKey {

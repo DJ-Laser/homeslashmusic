@@ -2,47 +2,34 @@ use std::cmp::Ordering;
 
 use hsm_ipc::{
     AlbumSortKey, AlbumSummary, ArtistSortKey, ArtistSummary, PlaylistSortKey, PlaylistSummary,
-    SongSortKey, SongSummary, TrackGroupSortKey, TrackGroupSummary, TrackSortKey, TrackSummary,
+    ReleaseSortKey, ReleaseSummary, SongSortKey, SongSummary,
 };
 
 use crate::database::store::DatabaseStore;
 
 impl DatabaseStore {
-    pub(super) fn sort_track(sort: TrackSortKey, a: &TrackSummary, b: &TrackSummary) -> Ordering {
-        match sort {
-            TrackSortKey::Title => a.title.cmp(&b.title),
-            TrackSortKey::Provider => a
-                .provider
-                .cmp(&b.provider)
-                .then_with(|| a.title.cmp(&b.title)),
-        }
-    }
-
-    pub(super) fn sort_track_group(
-        sort: TrackGroupSortKey,
-        a: &TrackGroupSummary,
-        b: &TrackGroupSummary,
-    ) -> Ordering {
-        match sort {
-            TrackGroupSortKey::Title => a.title.cmp(&b.title),
-            TrackGroupSortKey::Provider => a
-                .provider
-                .cmp(&b.provider)
-                .then_with(|| a.title.cmp(&b.title)),
-        }
-    }
-
     pub(super) fn sort_song(sort: SongSortKey, a: &SongSummary, b: &SongSummary) -> Ordering {
         match sort {
             SongSortKey::Title => a.title.cmp(&b.title),
-            SongSortKey::Date => a.date.cmp(&b.date).then_with(|| a.title.cmp(&b.title)),
+            SongSortKey::FirstReleaseDate => a.first_release_date.cmp(&b.first_release_date),
+        }
+    }
+
+    pub(super) fn sort_release(
+        sort: ReleaseSortKey,
+        a: &ReleaseSummary,
+        b: &ReleaseSummary,
+    ) -> Ordering {
+        match sort {
+            ReleaseSortKey::Title => a.title.cmp(&b.title),
+            ReleaseSortKey::ReleaseDate => a.release_date.cmp(&b.release_date),
         }
     }
 
     pub(super) fn sort_album(sort: AlbumSortKey, a: &AlbumSummary, b: &AlbumSummary) -> Ordering {
         match sort {
             AlbumSortKey::Title => a.title.cmp(&b.title),
-            AlbumSortKey::Date => a.date.cmp(&b.date).then_with(|| a.title.cmp(&b.title)),
+            AlbumSortKey::FirstReleaseDate => a.first_release_date.cmp(&b.first_release_date),
         }
     }
 
@@ -67,10 +54,6 @@ impl DatabaseStore {
     ) -> Ordering {
         match sort {
             PlaylistSortKey::Title => a.title.cmp(&b.title),
-            PlaylistSortKey::Provider => a
-                .provider
-                .cmp(&b.provider)
-                .then_with(|| a.title.cmp(&b.title)),
         }
     }
 }

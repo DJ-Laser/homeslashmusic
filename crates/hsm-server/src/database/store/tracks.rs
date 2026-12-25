@@ -230,13 +230,17 @@ impl DatabaseStore {
         id: TrackId,
     ) -> Result<hsm_ipc::TrackDetails, MissingDatabaseId> {
         let track = self.get_track(id)?;
+        let track_group = track
+            .track_group
+            .map(|id| self.get_track_group_id_bundle(id))
+            .transpose()?;
 
         Ok(hsm_ipc::TrackDetails {
             id: id.into(),
             provider: track.provider.clone().into(),
             source: track.location.clone().into(),
             song: self.get_song_summary(track.song)?,
-            track_group: track.track_group.map(Into::into),
+            track_group,
             length: track.length,
             track_number: track.track_number,
             disc_number: track.disc_number,

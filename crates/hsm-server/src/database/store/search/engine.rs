@@ -1,6 +1,7 @@
-use std::{cmp::Ordering, collections::hash_map::Entry, hash::Hash};
+use std::cmp::Ordering;
 
 use hsm_ipc::{FilterExpr, ProviderFilter, SearchQuery, StringFilter};
+use log::error;
 use nucleo_matcher::{
     Utf32Str,
     pattern::{AtomKind, CaseMatching, Normalization, Pattern},
@@ -8,6 +9,7 @@ use nucleo_matcher::{
 use rustc_hash::FxHashMap;
 
 use crate::database::{
+    MissingDatabaseId,
     sources::ProviderId,
     store::{SEARCH_DEFAULT_LIMIT, SEARCH_MAX_LIMIT},
 };
@@ -309,7 +311,7 @@ impl<'a, Q: SearchQuery> SearchEngine<'a, Q> {
         &mut self,
         items: impl IntoIterator<Item = Item>,
         mut score_fn: impl FnMut(Item, &'a Q::FilterKey, &mut ItemScorer<'a>) -> Option<u32>,
-        summary_fn: impl Fn(Item) -> Output,
+        summary_fn: impl Fn(Item) -> Result<Output, MissingDatabaseId>,
         out: &mut Vec<(Output, u32)>,
     ) {
         for item in items {
@@ -317,57 +319,24 @@ impl<'a, Q: SearchQuery> SearchEngine<'a, Q> {
                 continue;
             };
 
-            out.push((summary_fn(item), score));
+            match summary_fn(item) {
+                Ok(summary) => out.push((summary, score)),
+                Err(error) => error!("Error during search: {error}"),
+            }
         }
     }
 
-    pub fn sort<DedupKey: Copy + Hash + Eq>(
+    pub fn sort(
         &self,
         mut scored: Vec<(Q::Output, u32)>,
         sort_fn: impl Fn(&Q::Output, &Q::Output) -> Ordering,
-        dedup: Option<(
-            impl Fn(&Q::Output) -> Option<DedupKey>,
-            impl Fn(&Q::Output, &Q::Output) -> Ordering,
-        )>,
     ) -> hsm_ipc::SearchPage<Q::Output> {
-        scored = if let Some((dedup_fn, preference_fn)) = dedup {
-            let mut dedup_map: FxHashMap<_, (Q::Output, u32)> = FxHashMap::default();
-            for (idx, item) in scored.into_iter().enumerate() {
-                #[derive(Clone, Copy, Hash, PartialEq, Eq)]
-                enum Dedup<K: Copy + Hash + Eq> {
-                    Key(K),
-                    Index(usize),
-                }
-                let key = match dedup_fn(&item.0) {
-                    Some(key) => Dedup::Key(key),
-                    None => Dedup::Index(idx),
-                };
-
-                match dedup_map.entry(key) {
-                    Entry::Occupied(mut occupied_entry) => {
-                        let prev = occupied_entry.get_mut();
-                        if preference_fn(&item.0, &prev.0).is_gt() {
-                            prev.0 = item.0;
-                        }
-
-                        prev.1 = u32::max(prev.1, item.1);
-                    }
-                    Entry::Vacant(vacant_entry) => {
-                        vacant_entry.insert(item);
-                    }
-                }
-            }
-
-            dedup_map.into_values().collect()
-        } else {
-            scored
-        };
-
         let total_count = scored.len() as u64;
         if matches!(self.query.limit(), Some(0)) || self.query.offset() >= total_count {
             return hsm_ipc::SearchPage {
                 total_count,
                 items: Vec::new(),
+                offset: self.query.offset(),
             };
         }
 
@@ -399,19 +368,16 @@ impl<'a, Q: SearchQuery> SearchEngine<'a, Q> {
         hsm_ipc::SearchPage {
             total_count,
             items: scored.into_iter().map(|(summary, _)| summary).collect(),
+            offset: self.query.offset(),
         }
     }
 
-    pub fn search<Item: Copy, DedupKey: Copy + Hash + Eq>(
+    pub fn search<Item: Copy>(
         query: &'a Q,
         items: impl IntoIterator<Item = Item>,
-        score_fn: impl FnMut(Item, &Q::FilterKey, &mut ItemScorer<'_>) -> Option<u32>,
-        summary_fn: impl Fn(Item) -> Q::Output,
+        score_fn: impl for<'b> FnMut(Item, &'a Q::FilterKey, &'b mut ItemScorer<'a>) -> Option<u32>,
+        summary_fn: impl Fn(Item) -> Result<Q::Output, MissingDatabaseId>,
         sort_fn: impl Fn(Q::SortKey, &Q::Output, &Q::Output) -> Ordering,
-        dedup: Option<(
-            impl Fn(&Q::Output) -> Option<DedupKey>,
-            impl Fn(&Q::Output, &Q::Output) -> Ordering,
-        )>,
     ) -> hsm_ipc::SearchPage<Q::Output> {
         let mut engine = Self::new(query);
 
@@ -419,6 +385,6 @@ impl<'a, Q: SearchQuery> SearchEngine<'a, Q> {
 
         engine.search_into(items, score_fn, summary_fn, &mut scored);
 
-        engine.sort(scored, |a, b| sort_fn(query.sort(), a, b), dedup)
+        engine.sort(scored, |a, b| sort_fn(query.sort(), a, b))
     }
 }

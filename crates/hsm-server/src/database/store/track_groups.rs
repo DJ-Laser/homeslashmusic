@@ -187,6 +187,27 @@ impl DatabaseStore {
         }
     }
 
+    pub fn get_track_group_id_bundle(
+        &self,
+        id: TrackGroupId,
+    ) -> Result<hsm_ipc::TrackGroupIdBundle, MissingDatabaseId> {
+        let track_group = self.get_track_group(id)?;
+        let release = self.get_release(track_group.release)?;
+        let album = self.get_album(release.album)?;
+
+        Ok(hsm_ipc::TrackGroupIdBundle {
+            id: id.into(),
+            relase: hsm_ipc::IdAndName {
+                id: track_group.release.into(),
+                name: release.title.clone(),
+            },
+            album: hsm_ipc::IdAndName {
+                id: release.album.into(),
+                name: album.title.clone(),
+            },
+        })
+    }
+
     pub fn get_track_group_details(
         &self,
         id: TrackGroupId,
