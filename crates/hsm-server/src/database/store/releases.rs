@@ -287,6 +287,10 @@ impl DatabaseStore {
                 .collect(),
         })
     }
+
+    pub fn is_release_single(&self, release: &ReleaseData) -> bool {
+        release.songs.len() == 1
+    }
 }
 
 impl Lookup {

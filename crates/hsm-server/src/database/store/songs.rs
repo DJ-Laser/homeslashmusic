@@ -346,6 +346,14 @@ impl DatabaseStore {
                 .collect(),
         })
     }
+
+    pub(super) fn is_song_single(&self, song: &SongData) -> bool {
+        song.derived.in_releases().is_empty()
+            || song.derived.in_releases().iter().all(|&rid| {
+                self.get_release(rid)
+                    .is_ok_and(|release| self.is_release_single(release))
+            })
+    }
 }
 
 impl Lookup {

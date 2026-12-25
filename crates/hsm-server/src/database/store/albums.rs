@@ -193,6 +193,14 @@ impl DatabaseStore {
                 .collect(),
         })
     }
+
+    pub fn is_album_single(&self, album: &AlbumData) -> bool {
+        !album.derived.releases().is_empty()
+            && album.derived.releases().iter().all(|&rid| {
+                self.get_release(rid)
+                    .is_ok_and(|release| self.is_release_single(release))
+            })
+    }
 }
 
 impl Lookup {

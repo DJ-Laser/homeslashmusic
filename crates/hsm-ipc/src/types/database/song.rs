@@ -3,8 +3,8 @@ use std::{collections::HashMap, fmt::Display, time::Duration};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AlbumId, ArtistCredit, MusicBrainzId, PlaylistId, ProviderFilter, ReleaseId, SearchSingleMode,
-    StringFilter, TrackId, search_query,
+    AlbumId, ArtistCredit, MusicBrainzId, PlaylistId, ProviderFilter, ReleaseId, StringFilter,
+    TrackId, search_query,
 };
 
 /// The databse identifier for a `Song`.
@@ -78,12 +78,10 @@ search_query! {
         Artist(StringFilter),
         Genre(StringFilter),
         Provider(ProviderFilter),
+        IsSingle(bool),
     },
     sort_key: SongSortKey {
         Title,
         FirstReleaseDate,
     },
-    extra_fields: {
-        single_mode: SearchSingleMode,
-    }
 }

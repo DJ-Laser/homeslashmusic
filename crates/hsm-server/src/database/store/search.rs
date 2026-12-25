@@ -1,6 +1,5 @@
 mod engine;
 mod general;
-mod partials;
 mod scoring;
 mod sorting;
 

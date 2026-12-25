@@ -6,6 +6,14 @@ use crate::{
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum OrdFilter<T> {
+    GreaterThan(T),
+    GreaterOrEqual(T),
+    LessThan(T),
+    LessOrEqual(T),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum StringFilter {
     /// Matches if the filter key exists.
     Exists,
@@ -80,8 +88,12 @@ pub enum SearchReleaseMode {
     Both,
     /// If an `Album` has only 1 `Release`, return only the `Album` (suppressing the single `Release`).
     CollapseSingleRelease,
+    /// Like `CollapseSingleRelease`, but doesn't return the album if multiple releases are present.
+    AlbumsOrReleases,
     /// Always return `Album`s only (suppressing all `Release`s).
     AlbumsOnly,
+    /// Always return `Release`s only (suppressing all `Album`s).
+    ReleasesOnly,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

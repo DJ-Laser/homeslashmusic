@@ -64,6 +64,9 @@ impl DatabaseStore {
 
                 scorer.score_combined(filter, [Some(song.title.as_str()), artists_text.as_deref()])
             }
+            SongFilterKeyView::IsSingle(filter) => {
+                (self.is_song_single(song) == *filter).then_some(0)
+            }
         }
     }
 
@@ -119,6 +122,9 @@ impl DatabaseStore {
                     [Some(release.title.as_str()), artists_text.as_deref()],
                 )
             }
+            ReleaseFilterKeyView::IsSingle(filter) => {
+                (self.is_release_single(release) == *filter).then_some(0)
+            }
         }
     }
 
@@ -166,6 +172,9 @@ impl DatabaseStore {
                     filter,
                     [Some(album.title.as_str()), artists_text.as_deref()],
                 )
+            }
+            AlbumFilterKeyView::IsSingle(filter) => {
+                (self.is_album_single(album) == *filter).then_some(0)
             }
         }
     }

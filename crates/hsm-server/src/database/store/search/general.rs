@@ -1,10 +1,14 @@
 use hsm_ipc::{
-    AlbumFilterKeyView, ArtistFilterKeyView, GeneralFilterKey, GeneralSearchQuery, GeneralSortKey,
-    InsertItemFilterKey, InsertItemSearchQuery, InsertItemSortKey, InsertItemSummary,
-    PlaylistFilterKeyView, ReleaseFilterKeyView, SearchQuery as _, SearchResult, SongFilterKeyView,
+    AlbumFilterKeyView, AlbumSummary, ArtistFilterKeyView, ArtistSummary, GeneralFilterKey,
+    GeneralSearchQuery, GeneralSortKey, InsertItemFilterKey, InsertItemSearchQuery,
+    InsertItemSortKey, InsertItemSummary, PlaylistFilterKeyView, PlaylistSummary,
+    ReleaseFilterKeyView, ReleaseSummary, SearchQuery, SearchReleaseMode, SearchResult,
+    SearchSingleMode, SongFilterKeyView, SongSummary,
 };
 
-use crate::database::store::{DatabaseStore, search::SearchEngine};
+use crate::database::store::{
+    AlbumData, DatabaseStore, SongData, releases::ReleaseData, search::SearchEngine,
+};
 
 fn title_or_name(res: &SearchResult) -> &str {
     match res {
@@ -26,6 +30,172 @@ fn insert_item_title(res: &InsertItemSummary) -> &str {
 }
 
 impl DatabaseStore {
+    fn should_include_song(&self, song: &SongData, single_mode: SearchSingleMode) -> bool {
+        !(single_mode == SearchSingleMode::ExcludeSongs && self.is_song_single(song))
+    }
+
+    fn should_include_album(
+        &self,
+        album: &AlbumData,
+        single_mode: SearchSingleMode,
+        release_mode: SearchReleaseMode,
+    ) -> bool {
+        if single_mode == SearchSingleMode::ExcludeAlbums && self.is_album_single(album) {
+            return false;
+        }
+
+        match release_mode {
+            SearchReleaseMode::Both
+            | SearchReleaseMode::CollapseSingleRelease
+            | SearchReleaseMode::AlbumsOnly => true,
+            SearchReleaseMode::AlbumsOrReleases => album.derived.releases().len() <= 1,
+            SearchReleaseMode::ReleasesOnly => false,
+        }
+    }
+
+    fn should_include_release(
+        &self,
+        release: &ReleaseData,
+        single_mode: SearchSingleMode,
+        release_mode: SearchReleaseMode,
+    ) -> bool {
+        if single_mode == SearchSingleMode::ExcludeAlbums && self.is_release_single(release) {
+            return false;
+        }
+
+        match release_mode {
+            SearchReleaseMode::Both | SearchReleaseMode::ReleasesOnly => true,
+            SearchReleaseMode::CollapseSingleRelease | SearchReleaseMode::AlbumsOrReleases => self
+                .get_album(release.album)
+                .map_or(true, |album| album.derived.releases().len() > 1),
+            SearchReleaseMode::AlbumsOnly => false,
+        }
+    }
+
+    fn search_songs_into<Q>(
+        &self,
+        engine: &mut SearchEngine<Q>,
+        map_key: impl Fn(&Q::FilterKey) -> Option<SongFilterKeyView<'_>>,
+        map_out: impl Fn(SongSummary) -> Q::Output,
+        out: &mut Vec<(Q::Output, u32)>,
+        single_mode: SearchSingleMode,
+    ) where
+        Q: SearchQuery,
+    {
+        engine.search_into(
+            &self.songs,
+            |(id, song), key, scorer| {
+                if !self.should_include_song(song, single_mode) {
+                    return None;
+                }
+
+                map_key(key).map_or(Some(0), |k| self.score_song(id, song, k, scorer))
+            },
+            |(id, _)| self.get_song_summary(id).map(&map_out),
+            out,
+        );
+    }
+
+    fn search_releases_into<Q>(
+        &self,
+        engine: &mut SearchEngine<Q>,
+        map_key: impl Fn(&Q::FilterKey) -> Option<ReleaseFilterKeyView<'_>>,
+        map_out: impl Fn(ReleaseSummary) -> Q::Output,
+        out: &mut Vec<(Q::Output, u32)>,
+        single_mode: SearchSingleMode,
+        release_mode: SearchReleaseMode,
+    ) where
+        Q: SearchQuery,
+    {
+        if release_mode == SearchReleaseMode::AlbumsOnly {
+            return;
+        }
+
+        engine.search_into(
+            &self.releases,
+            |(id, release), key, scorer| {
+                if !self.should_include_release(release, single_mode, release_mode) {
+                    return None;
+                }
+
+                map_key(key).and_then(|k: ReleaseFilterKeyView<'_>| {
+                    self.score_release(id, release, k, scorer)
+                })
+            },
+            |(id, _)| self.get_release_summary(id).map(&map_out),
+            out,
+        );
+    }
+
+    fn search_albums_into<Q>(
+        &self,
+        engine: &mut SearchEngine<Q>,
+        map_key: impl Fn(&Q::FilterKey) -> Option<AlbumFilterKeyView<'_>>,
+        map_out: impl Fn(AlbumSummary) -> Q::Output,
+        out: &mut Vec<(Q::Output, u32)>,
+        single_mode: SearchSingleMode,
+        release_mode: SearchReleaseMode,
+    ) where
+        Q: SearchQuery,
+    {
+        if release_mode == SearchReleaseMode::ReleasesOnly {
+            return;
+        }
+
+        engine.search_into(
+            &self.albums,
+            |(id, album), key, scorer| {
+                if !self.should_include_album(album, single_mode, release_mode) {
+                    return None;
+                }
+
+                map_key(key).and_then(|k| self.score_album(id, album, k, scorer))
+            },
+            |(id, _)| self.get_album_summary(id).map(&map_out),
+            out,
+        );
+    }
+
+    fn search_artists_into<Q>(
+        &self,
+        engine: &mut SearchEngine<Q>,
+        map_key: impl Fn(&Q::FilterKey) -> Option<ArtistFilterKeyView<'_>>,
+        map_out: impl Fn(ArtistSummary) -> Q::Output,
+        out: &mut Vec<(Q::Output, u32)>,
+    ) where
+        Q: SearchQuery,
+    {
+        engine.search_into(
+            &self.artists,
+            |(id, artist), key, scorer| {
+                map_key(key).and_then(|k| self.score_artist(id, artist, k, scorer))
+            },
+            |(id, _)| self.get_artist_summary(id).map(&map_out),
+            out,
+        );
+    }
+
+    fn search_playlists_into<Q>(
+        &self,
+        engine: &mut SearchEngine<Q>,
+        map_key: impl Fn(&Q::FilterKey) -> Option<PlaylistFilterKeyView<'_>>,
+        map_out: impl Fn(PlaylistSummary) -> Q::Output,
+        out: &mut Vec<(Q::Output, u32)>,
+    ) where
+        Q: SearchQuery,
+    {
+        engine.search_into(
+            &self.playlists,
+            |(id, playlist), key, scorer| {
+                map_key(key).and_then(|k| Self::score_playlist(id, playlist, k, scorer))
+            },
+            |(id, _)| self.get_playlist_summary(id).map(&map_out),
+            out,
+        );
+    }
+}
+
+impl DatabaseStore {
     pub fn search_general(&self, query: &GeneralSearchQuery) -> hsm_ipc::SearchPage<SearchResult> {
         let mut engine = SearchEngine::new(query);
 
@@ -42,6 +212,7 @@ impl DatabaseStore {
             },
             SearchResult::Song,
             &mut scored,
+            query.single_mode,
         );
 
         self.search_releases_into(
@@ -55,6 +226,8 @@ impl DatabaseStore {
             },
             SearchResult::Release,
             &mut scored,
+            query.single_mode,
+            query.release_mode,
         );
 
         self.search_albums_into(
@@ -68,6 +241,8 @@ impl DatabaseStore {
             },
             SearchResult::Album,
             &mut scored,
+            query.single_mode,
+            query.release_mode,
         );
 
         self.search_artists_into(
@@ -120,6 +295,7 @@ impl DatabaseStore {
             },
             InsertItemSummary::Song,
             &mut scored,
+            query.single_mode,
         );
 
         self.search_releases_into(
@@ -135,6 +311,8 @@ impl DatabaseStore {
             },
             InsertItemSummary::Release,
             &mut scored,
+            query.single_mode,
+            query.release_mode,
         );
 
         self.search_albums_into(
@@ -148,6 +326,8 @@ impl DatabaseStore {
             },
             InsertItemSummary::Album,
             &mut scored,
+            query.single_mode,
+            query.release_mode,
         );
 
         self.search_playlists_into(
