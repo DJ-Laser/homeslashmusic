@@ -612,43 +612,86 @@ impl RequestHandler for AppHandle {
 
     async fn handle_get_song_preferred_track(
         &self,
-        request: requests::GetSongPreferredTrack,
+        requests::GetSongPreferredTrack(id, provider): requests::GetSongPreferredTrack,
     ) -> Result<Option<TrackDetails>, hsm_ipc::ProtocolError> {
-        todo!()
+        let track = self.database.get_song_preferred_track(id, provider)?;
+
+        Ok(track)
     }
 
     async fn handle_get_song_preferred_tracks(
         &self,
-        request: requests::GetSongPreferredTracks,
+        requests::GetSongPreferredTracks(ids, provider): requests::GetSongPreferredTracks,
     ) -> Result<Vec<TrackDetails>, hsm_ipc::ProtocolError> {
-        todo!()
+        Ok(self.database.get_song_preferred_tracks(ids, provider))
     }
 
     async fn handle_get_release_preferred_track_group(
         &self,
-        request: requests::GetReleasePreferredTrackGroup,
+        requests::GetReleasePreferredTrackGroup(id, provider): requests::GetReleasePreferredTrackGroup,
     ) -> Result<Option<TrackGroupDetails>, hsm_ipc::ProtocolError> {
-        todo!()
+        let track_group = self
+            .database
+            .get_release_preferred_track_group(id, provider)?;
+
+        Ok(track_group)
     }
 
     async fn handle_get_release_preferred_track_groups(
         &self,
-        request: requests::GetReleasePreferredTrackGroups,
+        requests::GetReleasePreferredTrackGroups(ids, provider): requests::GetReleasePreferredTrackGroups,
     ) -> Result<Vec<TrackGroupDetails>, hsm_ipc::ProtocolError> {
-        todo!()
+        Ok(self
+            .database
+            .get_release_preferred_track_groups(ids, provider))
     }
 
     async fn handle_get_album_preferred_track_group(
         &self,
-        request: requests::GetAlbumPreferredTrackGroup,
+        requests::GetAlbumPreferredTrackGroup(id, provider): requests::GetAlbumPreferredTrackGroup,
     ) -> Result<Option<TrackGroupDetails>, hsm_ipc::ProtocolError> {
-        todo!()
+        let track_group = self
+            .database
+            .get_album_preferred_track_group(id, provider)?;
+
+        Ok(track_group)
     }
 
     async fn handle_get_album_preferred_track_groups(
         &self,
-        request: requests::GetAlbumPreferredTrackGroups,
+        requests::GetAlbumPreferredTrackGroups(ids, provider): requests::GetAlbumPreferredTrackGroups,
     ) -> Result<Vec<TrackGroupDetails>, hsm_ipc::ProtocolError> {
-        todo!()
+        Ok(self
+            .database
+            .get_album_preferred_track_groups(ids, provider))
+    }
+
+    async fn handle_set_song_preferred_tracks(
+        &self,
+        requests::SetSongPreferredTracks(id, track_ids): requests::SetSongPreferredTracks,
+    ) -> Result<(), hsm_ipc::ProtocolError> {
+        self.database.set_song_preferred_tracks(id, track_ids)?;
+
+        Ok(())
+    }
+
+    async fn handle_set_release_preferred_track_groups(
+        &self,
+        requests::SetReleasePreferredTrackGroups(id, group_ids): requests::SetReleasePreferredTrackGroups,
+    ) -> Result<(), hsm_ipc::ProtocolError> {
+        self.database
+            .set_release_preferred_track_groups(id, group_ids)?;
+
+        Ok(())
+    }
+
+    async fn handle_set_album_preferred_releases(
+        &self,
+        requests::SetAlbumPreferredReleases(id, release_ids): requests::SetAlbumPreferredReleases,
+    ) -> Result<(), hsm_ipc::ProtocolError> {
+        self.database
+            .set_album_preferred_releases(id, release_ids)?;
+
+        Ok(())
     }
 }

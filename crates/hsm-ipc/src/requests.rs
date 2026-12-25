@@ -130,4 +130,8 @@ define_requests! {
     GetReleasePreferredTrackGroups(Vec<ReleaseId>, Option<ProviderId>) -> Vec<TrackGroupDetails>;
     GetAlbumPreferredTrackGroup(AlbumId, Option<ProviderId>) -> Option<TrackGroupDetails>;
     GetAlbumPreferredTrackGroups(Vec<AlbumId>, Option<ProviderId>) -> Vec<TrackGroupDetails>;
+
+    SetSongPreferredTracks(SongId, Vec<TrackId>) -> ();
+    SetReleasePreferredTrackGroups(ReleaseId, Vec<TrackGroupId>) -> ();
+    SetAlbumPreferredReleases(AlbumId, Vec<ReleaseId>) -> ();
 }

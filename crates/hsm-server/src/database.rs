@@ -421,6 +421,124 @@ impl DatabaseHandle {
     ) -> hsm_ipc::SearchPage<hsm_ipc::PlaylistSummary> {
         self.read_db(|db| db.search_playlists(query))
     }
+
+    pub fn get_song_preferred_track(
+        &self,
+        id: hsm_ipc::SongId,
+        provider: Option<hsm_ipc::ProviderId>,
+    ) -> Result<Option<hsm_ipc::TrackDetails>, MissingDatabaseId> {
+        self.read_db(|db| db.get_song_preferred_track(id.into(), provider.map(Into::into).as_ref()))
+    }
+
+    pub fn get_song_preferred_tracks(
+        &self,
+        ids: impl IntoIterator<Item = hsm_ipc::SongId>,
+        provider: Option<hsm_ipc::ProviderId>,
+    ) -> Vec<hsm_ipc::TrackDetails> {
+        let provider = provider.map(Into::into);
+
+        self.read_db(|db| {
+            ids.into_iter()
+                .filter_map(|id| {
+                    db.get_song_preferred_track(id.into(), provider.as_ref())
+                        .ok()
+                        .flatten()
+                })
+                .collect()
+        })
+    }
+
+    pub fn get_release_preferred_track_group(
+        &self,
+        id: hsm_ipc::ReleaseId,
+        provider: Option<hsm_ipc::ProviderId>,
+    ) -> Result<Option<hsm_ipc::TrackGroupDetails>, MissingDatabaseId> {
+        self.read_db(|db| {
+            db.get_release_preferred_track_group(id.into(), provider.map(Into::into).as_ref())
+        })
+    }
+
+    pub fn get_release_preferred_track_groups(
+        &self,
+        ids: impl IntoIterator<Item = hsm_ipc::ReleaseId>,
+        provider: Option<hsm_ipc::ProviderId>,
+    ) -> Vec<hsm_ipc::TrackGroupDetails> {
+        let provider = provider.map(Into::into);
+
+        self.read_db(|db| {
+            ids.into_iter()
+                .filter_map(|id| {
+                    db.get_release_preferred_track_group(id.into(), provider.as_ref())
+                        .ok()
+                        .flatten()
+                })
+                .collect()
+        })
+    }
+
+    pub fn get_album_preferred_track_group(
+        &self,
+        id: hsm_ipc::AlbumId,
+        provider: Option<hsm_ipc::ProviderId>,
+    ) -> Result<Option<hsm_ipc::TrackGroupDetails>, MissingDatabaseId> {
+        self.read_db(|db| {
+            db.get_album_preferred_track_group(id.into(), provider.map(Into::into).as_ref())
+        })
+    }
+
+    pub fn get_album_preferred_track_groups(
+        &self,
+        ids: impl IntoIterator<Item = hsm_ipc::AlbumId>,
+        provider: Option<hsm_ipc::ProviderId>,
+    ) -> Vec<hsm_ipc::TrackGroupDetails> {
+        let provider = provider.map(Into::into);
+
+        self.read_db(|db| {
+            ids.into_iter()
+                .filter_map(|id| {
+                    db.get_album_preferred_track_group(id.into(), provider.as_ref())
+                        .ok()
+                        .flatten()
+                })
+                .collect()
+        })
+    }
+
+    pub fn set_song_preferred_tracks(
+        &self,
+        id: hsm_ipc::SongId,
+        track_ids: Vec<hsm_ipc::TrackId>,
+    ) -> Result<(), MissingDatabaseId> {
+        self.write_db(|db| {
+            db.set_song_preferred_tracks(id.into(), track_ids.into_iter().map(Into::into).collect())
+        })
+    }
+
+    pub fn set_release_preferred_track_groups(
+        &self,
+        id: hsm_ipc::ReleaseId,
+        group_ids: Vec<hsm_ipc::TrackGroupId>,
+    ) -> Result<(), MissingDatabaseId> {
+        self.write_db(|db| {
+            db.set_release_preferred_track_groups(
+                id.into(),
+                group_ids.into_iter().map(Into::into).collect(),
+            )
+        })
+    }
+
+    pub fn set_album_preferred_releases(
+        &self,
+        id: hsm_ipc::AlbumId,
+        release_ids: Vec<hsm_ipc::ReleaseId>,
+    ) -> Result<(), MissingDatabaseId> {
+        self.write_db(|db| {
+            db.set_album_preferred_releases(
+                id.into(),
+                release_ids.into_iter().map(Into::into).collect(),
+            )
+        })
+    }
 }
 
 fn start_database(
