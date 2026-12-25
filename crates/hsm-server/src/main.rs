@@ -6,7 +6,7 @@ mod ipc;
 mod mpris;
 mod signals;
 
-use std::{process::ExitCode, sync::Arc};
+use std::{path::PathBuf, process::ExitCode, sync::Arc};
 
 use clap::Parser as _;
 use futures_concurrency::future::Race as _;
@@ -66,7 +66,7 @@ async fn run_servers(executor: Arc<Executor<'static>>) -> Result<(), MainError> 
     let mut signal_handler = SignalHandler::init()?;
 
     let config_path = config_file_path()?;
-    let config = parse_config_file(config_path.clone()).await?;
+    let config = parse_config_file(config_path.clone(), true).await?;
 
     let (mut event_tx, event_rx) = async_broadcast::broadcast(128);
     event_tx.set_overflow(true);
@@ -106,6 +106,26 @@ async fn run_servers(executor: Arc<Executor<'static>>) -> Result<(), MainError> 
     res
 }
 
+async fn run(executor: Arc<Executor<'static>>) -> ExitCode {
+    if let Err(ref error) = run_servers(executor.clone()).await {
+        error!("{error}");
+        info!("hsm-server shutting down");
+        ExitCode::FAILURE
+    } else {
+        info!("hsm-server shutting down");
+        ExitCode::SUCCESS
+    }
+}
+
+async fn validate(config: PathBuf) -> ExitCode {
+    if let Err(error) = parse_config_file(config, false).await {
+        error!("{error}");
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
 fn main() -> ExitCode {
     env_logger::builder()
         .filter_level(log::LevelFilter::Info)
@@ -117,24 +137,10 @@ fn main() -> ExitCode {
 
     let command = Cli::parse().command;
 
-    let res = smol::block_on(executor.run(async {
+    smol::block_on(executor.run(async {
         match command {
-            None => run_servers(executor.clone()).await,
-            Some(Command::Validate { path }) => {
-                parse_config_file(path).await?;
-                Ok(())
-            }
+            None => run(executor.clone()).await,
+            Some(Command::Validate { config }) => validate(config).await,
         }
-    }));
-
-    if let Err(ref error) = res {
-        error!("{error}");
-    }
-
-    info!("hsm-server shutting down");
-
-    match res {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(_) => ExitCode::FAILURE,
-    }
+    }))
 }

@@ -14,6 +14,8 @@ pub enum Command {
     /// Returns a non-zero exit code if the config file is invalid.
     Validate {
         /// Path to a hsm-server config file.
-        path: PathBuf,
+        /// Uses the default environment path if not present.
+        #[arg(short, long)]
+        config: PathBuf,
     },
 }

@@ -28,13 +28,18 @@ pub static PARSE_CONFIG: LazyLock<ParseConfig> = LazyLock::new(|| ParseConfig {
     },
 });
 
-fn parse_config_sync(path: &Path) -> Result<HsmServerConfig, Box<KdlConfigError>> {
-    if !fs::exists(path).map_err(|err| {
-        Box::new(KdlConfigError::custom(
-            "KDL file",
-            format!("failed to read {}: {err}", path.display()),
-        ))
-    })? {
+fn parse_config_sync(
+    path: &Path,
+    create_new: bool,
+) -> Result<HsmServerConfig, Box<KdlConfigError>> {
+    if create_new
+        && !fs::exists(path).map_err(|err| {
+            Box::new(KdlConfigError::custom(
+                "KDL file",
+                format!("failed to read {}: {err}", path.display()),
+            ))
+        })?
+    {
         info!("Creating default config file at {}", path.display());
 
         if let Some(parent) = path.parent() {
@@ -60,8 +65,11 @@ fn parse_config_sync(path: &Path) -> Result<HsmServerConfig, Box<KdlConfigError>
     Ok(config)
 }
 
-pub async fn parse_config_file(path: PathBuf) -> Result<HsmServerConfig, Box<KdlConfigError>> {
-    smol::unblock(move || parse_config_sync(&path)).await
+pub async fn parse_config_file(
+    path: PathBuf,
+    create_new: bool,
+) -> Result<HsmServerConfig, Box<KdlConfigError>> {
+    smol::unblock(move || parse_config_sync(&path, create_new)).await
 }
 
 pub fn config_file_path() -> Result<PathBuf, Box<KdlConfigError>> {
