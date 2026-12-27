@@ -1,14 +1,14 @@
-use std::{fmt::Display, mem};
+use std::fmt::Display;
 
+use hsm_server_macros::Indexable;
 use log::error;
 use serde::{Deserialize, Serialize};
-use slotmap::DenseSlotMap;
 
 use crate::database::{
     sources::PlaylistLocation,
     store::{
-        AlbumData, AlbumId, DatabaseStore, Lookup, MissingDatabaseId, ProviderId, SongData, SongId,
-        releases::{ReleaseData, ReleaseId},
+        AlbumId, DatabaseStore, EntityIndexes, IndexContainer, MissingDatabaseId, ProviderId,
+        SongId, releases::ReleaseId, tables::IndexOperation,
     },
 };
 
@@ -17,12 +17,8 @@ slotmap::new_key_type! {
 }
 
 impl Display for PlaylistId {
-    #[expect(
-        clippy::use_debug,
-        reason = "slotmap debug formats as \"{idx}v{gen}\", which is a good key representation"
-    )]
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{self:?}")
+        write!(f, "{}", self.0.as_ffi())
     }
 }
 
@@ -38,38 +34,49 @@ pub enum PlaylistEntry {
     Playlist(PlaylistId),
 }
 
-#[derive(Debug, Clone, Default)]
-pub struct DerivedPlaylistData {
-    pub(super) in_playlists: Vec<PlaylistId>,
-}
-
-impl DerivedPlaylistData {
-    /// Playlists this playlist is in.
-    pub fn in_playlists(&self) -> &Vec<PlaylistId> {
-        &self.in_playlists
-    }
-
-    pub fn clear(&mut self) {
-        self.in_playlists.clear();
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Indexable, Serialize, Deserialize)]
+#[indexable(id = PlaylistId, indexes = EntityIndexes)]
 pub struct PlaylistData {
     /// The name of the this playlist's provider.
     pub provider: ProviderId,
     /// The location of this playlist.
+    #[indexable(container = playlist_by_location)]
     pub location: PlaylistLocation,
     /// All entries in the playlist, sorted by play order.
+    #[indexable(custom = index_playlist_entries)]
     pub entries: Vec<PlaylistEntry>,
-    /// Playlist data derrived other database entries.
-    #[serde(skip)]
-    pub derived: DerivedPlaylistData,
 
     /// Name of the playlist.
     pub title: String,
     /// The genres associated with this playlist, sorted by relevance.
     pub genres: Vec<String>,
+}
+
+fn index_playlist_entries(
+    entries: &[PlaylistEntry],
+    indexes: &mut EntityIndexes,
+    operation: IndexOperation<PlaylistId>,
+) {
+    for entry in entries {
+        match *entry {
+            PlaylistEntry::Song(song_id) => {
+                indexes.song_in_playlists.update_key(song_id, operation);
+            }
+            PlaylistEntry::Release(release_id) => {
+                indexes
+                    .release_in_playlists
+                    .update_key(release_id, operation);
+            }
+            PlaylistEntry::Album(album_id) => {
+                indexes.album_in_playlists.update_key(album_id, operation);
+            }
+            PlaylistEntry::Playlist(playlist_id) => {
+                indexes
+                    .playlist_in_playlists
+                    .update_key(playlist_id, operation);
+            }
+        }
+    }
 }
 
 impl DatabaseStore {
@@ -80,83 +87,11 @@ impl DatabaseStore {
     }
 
     pub fn lookup_playlist(&self, location: &PlaylistLocation) -> Option<PlaylistId> {
-        self.lookup.playlist.get(location).copied()
+        self.indexes.playlist_by_location.get(location)
     }
 
     fn insert_playlist(&mut self, playlist: PlaylistData) -> PlaylistId {
-        let id = self.playlists.insert_with_key(|id| {
-            self.lookup.insert_playlist(&playlist, id);
-
-            playlist
-        });
-
-        Self::update_playlist_links(
-            &mut self.songs,
-            &mut self.releases,
-            &mut self.albums,
-            &mut self.playlists,
-            id,
-            false,
-        );
-
-        id
-    }
-
-    pub(super) fn update_playlist_links(
-        songs: &mut DenseSlotMap<SongId, SongData>,
-        releases: &mut DenseSlotMap<ReleaseId, ReleaseData>,
-        albums: &mut DenseSlotMap<AlbumId, AlbumData>,
-        playlists: &mut DenseSlotMap<PlaylistId, PlaylistData>,
-        id: PlaylistId,
-        remove: bool,
-    ) {
-        let update_links = |in_playlists: &mut Vec<PlaylistId>| {
-            if remove {
-                in_playlists.retain(|stored_id| *stored_id != id);
-            } else if !in_playlists.contains(&id) {
-                in_playlists.push(id);
-            }
-        };
-
-        let Some(entries) = playlists
-            .get_mut(id)
-            .map(|playlist| mem::take(&mut playlist.entries))
-        else {
-            return;
-        };
-
-        for entry in &entries {
-            match *entry {
-                PlaylistEntry::Song(song_id) => {
-                    if let Some(song) = songs.get_mut(song_id) {
-                        update_links(&mut song.derived.in_playlists);
-                    }
-                }
-                PlaylistEntry::Release(release_id) => {
-                    if let Some(release) = releases.get_mut(release_id) {
-                        update_links(&mut release.derived.in_playlists);
-                    }
-                }
-                PlaylistEntry::Album(album_id) => {
-                    if let Some(album) = albums.get_mut(album_id) {
-                        update_links(&mut album.derived.in_playlists);
-                    }
-                }
-                PlaylistEntry::Playlist(playlist_id) => {
-                    if playlist_id != id
-                        && let Some(playlist) = playlists.get_mut(playlist_id)
-                    {
-                        update_links(&mut playlist.derived.in_playlists);
-                    }
-                }
-            }
-        }
-
-        let Some(playlist) = playlists.get_mut(id) else {
-            return;
-        };
-
-        playlist.entries = entries;
+        self.playlists.insert(playlist, &mut self.indexes)
     }
 
     pub fn update_or_insert_playlist(&mut self, playlist: PlaylistData) -> PlaylistId {
@@ -164,54 +99,22 @@ impl DatabaseStore {
             return self.insert_playlist(playlist);
         };
 
-        Self::update_playlist_links(
-            &mut self.songs,
-            &mut self.releases,
-            &mut self.albums,
-            &mut self.playlists,
-            id,
-            true,
-        );
-
-        let Some(db_playlist) = self.playlists.get_mut(id) else {
+        if self
+            .playlists
+            .update(id, playlist, &mut self.indexes)
+            .is_none()
+        {
             error!(
-                "Error updating playlist with location {}: {}",
-                playlist.location,
+                "Error updating playlist: {}",
                 MissingDatabaseId::Playlist(id)
             );
-
-            return self.insert_playlist(playlist);
         };
-
-        let old_playlist = mem::replace(db_playlist, playlist);
-
-        db_playlist.derived = old_playlist.derived;
-
-        Self::update_playlist_links(
-            &mut self.songs,
-            &mut self.releases,
-            &mut self.albums,
-            &mut self.playlists,
-            id,
-            false,
-        );
 
         id
     }
 
     pub fn remove_playlist(&mut self, id: PlaylistId) {
-        Self::update_playlist_links(
-            &mut self.songs,
-            &mut self.releases,
-            &mut self.albums,
-            &mut self.playlists,
-            id,
-            true,
-        );
-
-        if let Some(playlist) = self.playlists.remove(id) {
-            self.lookup.playlist.remove(&playlist.location);
-        }
+        self.playlists.remove(id, &mut self.indexes);
     }
 
     pub fn get_playlist_summary(
@@ -270,9 +173,10 @@ impl DatabaseStore {
             })
             .collect::<Result<Vec<_>, MissingDatabaseId>>()?;
 
-        let in_playlists = playlist
-            .derived
-            .in_playlists()
+        let in_playlists = self
+            .indexes
+            .playlist_in_playlists
+            .get(&id)
             .iter()
             .map(|&parent_id| self.get_playlist_summary(parent_id))
             .collect::<Result<Vec<_>, MissingDatabaseId>>()?;
@@ -286,11 +190,5 @@ impl DatabaseStore {
             entries,
             in_playlists,
         })
-    }
-}
-
-impl Lookup {
-    pub fn insert_playlist(&mut self, playlist: &PlaylistData, id: PlaylistId) {
-        self.playlist.insert(playlist.location.clone(), id);
     }
 }

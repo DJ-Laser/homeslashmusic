@@ -1,20 +1,15 @@
 use std::{
     fmt::{Debug, Display},
-    mem,
     time::Duration,
 };
 
+use hsm_server_macros::Indexable;
 use log::error;
 use serde::{Deserialize, Serialize};
-use slotmap::DenseSlotMap;
 
 use crate::database::{
     sources::TrackLocation,
-    store::{
-        AlbumData, AlbumId, DatabaseStore, Lookup, MissingDatabaseId, PreferrenceOverrides,
-        ProviderId, ProviderPriorities, SongData, SongId, TrackGroupData, TrackGroupId,
-        releases::{ReleaseData, ReleaseId},
-    },
+    store::{DatabaseStore, EntityIndexes, MissingDatabaseId, ProviderId, SongId, TrackGroupId},
 };
 
 slotmap::new_key_type! {
@@ -22,12 +17,8 @@ slotmap::new_key_type! {
 }
 
 impl Display for TrackId {
-    #[expect(
-        clippy::use_debug,
-        reason = "slotmap debug formats as \"{idx}v{gen}\", which is a good key representation"
-    )]
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{self:?}")
+        write!(f, "{}", self.0.as_ffi())
     }
 }
 
@@ -82,16 +73,20 @@ impl ReplayGain {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Indexable, Serialize, Deserialize)]
+#[indexable(id = TrackId, indexes = EntityIndexes)]
 pub struct TrackData {
     /// The name of the this track's provider.
     pub provider: ProviderId,
     /// The location of this track's audio data.
+    #[indexable(container = track_by_location)]
     pub location: TrackLocation,
 
     /// The song this track is audio for.
+    #[indexable(container = song_tracks)]
     pub song: SongId,
     /// The track group this track is in.
+    #[indexable(container = track_group_tracks)]
     pub track_group: Option<TrackGroupId>,
 
     /// The length of this track.
@@ -110,89 +105,11 @@ impl DatabaseStore {
     }
 
     pub fn lookup_track(&self, location: &TrackLocation) -> Option<TrackId> {
-        self.lookup.track.get(location).copied()
-    }
-
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Best solution until rust supports partially borrowing methods"
-    )]
-    pub(super) fn update_track_links(
-        tracks: &DenseSlotMap<TrackId, TrackData>,
-        track_groups: &mut DenseSlotMap<TrackGroupId, TrackGroupData>,
-        songs: &mut DenseSlotMap<SongId, SongData>,
-        releases: &mut DenseSlotMap<ReleaseId, ReleaseData>,
-        albums: &mut DenseSlotMap<AlbumId, AlbumData>,
-        preference_overrides: &PreferrenceOverrides,
-        provider_priorities: &ProviderPriorities,
-        id: TrackId,
-        track: &TrackData,
-        remove: bool,
-    ) {
-        if let Some(song) = songs.get_mut(track.song) {
-            if remove {
-                song.derived.tracks.retain(|stored_id| *stored_id != id);
-            } else if !song.derived.tracks.contains(&id) {
-                song.derived.tracks.push(id);
-            }
-
-            Self::sort_song_tracks(
-                track.song,
-                tracks,
-                songs,
-                preference_overrides,
-                provider_priorities,
-            );
-        }
-
-        if let Some(track_group_id) = track.track_group
-            && let Some(track_group) = track_groups.get_mut(track_group_id)
-        {
-            if remove {
-                track_group
-                    .derived
-                    .tracks
-                    .retain(|stored_id| *stored_id != id);
-            } else if !track_group.derived.tracks.contains(&id) {
-                track_group.derived.tracks.push(id);
-            }
-
-            Self::sort_release_track_groups(
-                track_group.release,
-                track_groups,
-                releases,
-                albums,
-                preference_overrides,
-                provider_priorities,
-            );
-        }
-
-        Self::refresh_song_release_album_links(songs, tracks, track_groups, releases, track.song);
+        self.indexes.track_by_location.get(location)
     }
 
     fn insert_track(&mut self, track: TrackData) -> TrackId {
-        let id = self.tracks.insert_with_key(|id| {
-            self.lookup.insert_track(&track, id);
-
-            track
-        });
-
-        if let Some(inserted) = self.tracks.get(id) {
-            Self::update_track_links(
-                &self.tracks,
-                &mut self.track_groups,
-                &mut self.songs,
-                &mut self.releases,
-                &mut self.albums,
-                &self.preference_overrides,
-                &self.provider_priorities,
-                id,
-                inserted,
-                false,
-            );
-        }
-
-        id
+        self.tracks.insert(track, &mut self.indexes)
     }
 
     pub fn update_or_insert_track(&mut self, track: TrackData) -> TrackId {
@@ -200,66 +117,18 @@ impl DatabaseStore {
             return self.insert_track(track);
         };
 
-        let Some(db_track) = self.tracks.get_mut(id) else {
+        if self.tracks.update(id, track, &mut self.indexes).is_none() {
             error!(
-                "Error updating track with location {}: {}",
-                track.location,
+                "Error updating track with location: {}",
                 MissingDatabaseId::Track(id)
             );
-
-            return self.insert_track(track);
         };
-
-        let old_track = mem::replace(db_track, track);
-
-        Self::update_track_links(
-            &self.tracks,
-            &mut self.track_groups,
-            &mut self.songs,
-            &mut self.releases,
-            &mut self.albums,
-            &self.preference_overrides,
-            &self.provider_priorities,
-            id,
-            &old_track,
-            true,
-        );
-
-        if let Some(updated_track) = self.tracks.get(id) {
-            Self::update_track_links(
-                &self.tracks,
-                &mut self.track_groups,
-                &mut self.songs,
-                &mut self.releases,
-                &mut self.albums,
-                &self.preference_overrides,
-                &self.provider_priorities,
-                id,
-                updated_track,
-                false,
-            );
-        }
 
         id
     }
 
     pub fn remove_track(&mut self, id: TrackId) {
-        if let Some(track) = self.tracks.remove(id) {
-            self.lookup.track.remove(&track.location);
-
-            Self::update_track_links(
-                &self.tracks,
-                &mut self.track_groups,
-                &mut self.songs,
-                &mut self.releases,
-                &mut self.albums,
-                &self.preference_overrides,
-                &self.provider_priorities,
-                id,
-                &track,
-                true,
-            );
-        }
+        self.tracks.remove(id, &mut self.indexes);
     }
 
     pub fn get_track_details(
@@ -282,11 +151,5 @@ impl DatabaseStore {
             track_number: track.track_number,
             disc_number: track.disc_number,
         })
-    }
-}
-
-impl Lookup {
-    pub fn insert_track(&mut self, track: &TrackData, id: TrackId) {
-        self.track.insert(track.location.clone(), id);
     }
 }

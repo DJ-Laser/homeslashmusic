@@ -1497,6 +1497,7 @@ dependencies = [
  "futures-concurrency",
  "governor",
  "hsm-ipc",
+ "hsm-server-macros",
  "kdl-config",
  "lofty",
  "log",
@@ -1514,6 +1515,16 @@ dependencies = [
  "thiserror 2.0.12",
  "urlencoding",
  "uuid",
+]
+
+[[package]]
+name = "hsm-server-macros"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "slotmap",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -2739,9 +2750,9 @@ dependencies = [
 
 [[package]]
 name = "proc-macro2"
-version = "1.0.95"
+version = "1.0.109"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "02b3e5e68a3a1a02aad3ec490a98007cbc13c37cbe84a3cd7b8e406d76e7f778"
+checksum = "34611df00ec4384840ce3db3961b9140195898b223594a99760834a95c39a2b0"
 dependencies = [
  "unicode-ident",
 ]
@@ -2773,9 +2784,9 @@ dependencies = [
 
 [[package]]
 name = "quote"
-version = "1.0.40"
+version = "1.0.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1885c039570dc00dcb4ff087a89e185fd56bae234ddc7f056a945bf36467248d"
+checksum = "1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001"
 dependencies = [
  "proc-macro2",
 ]

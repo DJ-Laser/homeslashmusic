@@ -1,12 +1,11 @@
-use std::{fmt::Display, mem};
+use std::fmt::Display;
 
+use hsm_server_macros::Indexable;
 use log::error;
 use serde::{Deserialize, Serialize};
-use slotmap::DenseSlotMap;
 
 use crate::database::store::{
-    ArtistCredit, ArtistData, ArtistId, DatabaseStore, Lookup, MissingDatabaseId, MusicBrainzId,
-    PlaylistId, releases::ReleaseId,
+    ArtistCredit, DatabaseStore, EntityIndexes, MissingDatabaseId, MusicBrainzId,
 };
 
 slotmap::new_key_type! {
@@ -14,51 +13,24 @@ slotmap::new_key_type! {
 }
 
 impl Display for AlbumId {
-    #[expect(
-        clippy::use_debug,
-        reason = "slotmap debug formats as \"{idx}v{gen}\", which is a good key representation"
-    )]
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{self:?}")
+        write!(f, "{}", self.0.as_ffi())
     }
 }
 
-#[derive(Debug, Clone, Default)]
-pub struct DerivedAlbumData {
-    pub(super) releases: Vec<ReleaseId>,
-    pub(super) in_playlists: Vec<PlaylistId>,
-}
-
-impl DerivedAlbumData {
-    /// Releases for this album.
-    pub fn releases(&self) -> &Vec<ReleaseId> {
-        &self.releases
-    }
-
-    /// Playlists this album is in.
-    pub fn in_playlists(&self) -> &Vec<PlaylistId> {
-        &self.in_playlists
-    }
-
-    pub(super) fn clear(&mut self) {
-        self.releases.clear();
-        self.in_playlists.clear();
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Indexable, Serialize, Deserialize)]
+#[indexable(id = AlbumId, indexes = EntityIndexes)]
 pub struct AlbumData {
     /// The `MusicBrainzId` for this album.
+    #[indexable(container = album_by_mbid)]
     pub mbid: Option<MusicBrainzId>,
-    /// Album data derrived other database entries.
-    #[serde(skip)]
-    pub derived: DerivedAlbumData,
 
     /// Name of the album.
     pub title: String,
     /// The date this album was released.
     pub first_release_date: Option<String>,
     /// The genres associated with this album, sorted by relevance.
+    #[indexable(container = artist_albums)]
     pub artists: ArtistCredit,
     pub genres: Vec<String>,
 }
@@ -69,36 +41,11 @@ impl DatabaseStore {
     }
 
     pub fn lookup_album(&self, mbid: MusicBrainzId) -> Option<AlbumId> {
-        self.lookup.album.get(&mbid).copied()
+        self.indexes.album_by_mbid.get(&mbid)
     }
 
-    fn insert_album(&mut self, album: AlbumData) -> AlbumId {
-        self.albums.insert_with_key(|id| {
-            self.lookup.insert_album(&album, id);
-
-            Self::update_album_links(&mut self.artists, id, &album, false);
-
-            album
-        })
-    }
-
-    pub(super) fn update_album_links(
-        artists: &mut DenseSlotMap<ArtistId, ArtistData>,
-        id: AlbumId,
-        album: &AlbumData,
-        remove: bool,
-    ) {
-        for artist_id in album.artists.ids() {
-            let Some(artist) = artists.get_mut(*artist_id) else {
-                continue;
-            };
-
-            if remove {
-                artist.derived.albums.retain(|stored_id| *stored_id != id);
-            } else if !artist.derived.albums.contains(&id) {
-                artist.derived.albums.push(id);
-            }
-        }
+    pub fn insert_album(&mut self, album: AlbumData) -> AlbumId {
+        self.albums.insert(album, &mut self.indexes)
     }
 
     pub fn update_or_insert_album(&mut self, album: AlbumData) -> AlbumId {
@@ -110,33 +57,19 @@ impl DatabaseStore {
             return self.insert_album(album);
         };
 
-        let Some(db_album) = self.albums.get_mut(id) else {
+        if self.albums.update(id, album, &mut self.indexes).is_none() {
             error!(
                 "Error updating album with mbid {mbid}: {}",
                 MissingDatabaseId::Album(id)
             );
-
-            return self.insert_album(album);
         };
-
-        Self::update_album_links(&mut self.artists, id, db_album, true);
-
-        let old_album = mem::replace(db_album, album);
-        db_album.derived = old_album.derived;
-
-        Self::update_album_links(&mut self.artists, id, db_album, false);
 
         id
     }
 
     pub fn remove_album(&mut self, id: AlbumId) {
-        if let Some(album) = self.albums.remove(id) {
-            if let Some(mbid) = album.mbid {
-                self.lookup.album.remove(&mbid);
-            }
-
-            Self::update_album_links(&mut self.artists, id, &album, true);
-        }
+        self.albums.remove(id, &mut self.indexes);
+        self.preference_overrides.album_releases.remove(&id);
     }
 
     pub fn get_album_summary(
@@ -161,12 +94,11 @@ impl DatabaseStore {
     ) -> Result<hsm_ipc::AlbumDetails, MissingDatabaseId> {
         let album = self.get_album(id)?;
 
-        let release_ids = album.derived.releases().clone();
-        //TODO: sort by preference
+        let release_ids = self.indexes.album_releases.get(&id);
 
         let releases = release_ids
             .into_iter()
-            .map(|release_id| {
+            .map(|&release_id| {
                 let release = self.get_release(release_id)?;
                 Ok(hsm_ipc::IdAndName {
                     id: release_id.into(),
@@ -183,9 +115,10 @@ impl DatabaseStore {
             genres: album.genres.clone(),
             artists: album.artists.clone().into(),
             releases,
-            in_playlists: album
-                .derived
-                .in_playlists()
+            in_playlists: self
+                .indexes
+                .album_in_playlists
+                .get(&id)
                 .iter()
                 .copied()
                 .map(Into::into)
@@ -193,20 +126,12 @@ impl DatabaseStore {
         })
     }
 
-    pub fn is_album_single(&self, album: &AlbumData) -> bool {
-        !album.derived.releases().is_empty()
-            && album
-                .derived
-                .releases()
+    pub fn is_album_single(&self, id: AlbumId) -> bool {
+        let releases = self.indexes.album_releases.get(&id);
+
+        !releases.is_empty()
+            && releases
                 .iter()
                 .all(|&rid| self.get_release(rid).is_ok_and(Self::is_release_single))
-    }
-}
-
-impl Lookup {
-    pub fn insert_album(&mut self, album: &AlbumData, id: AlbumId) {
-        if let Some(mbid) = album.mbid {
-            self.album.insert(mbid, id);
-        }
     }
 }

@@ -2,7 +2,7 @@ use std::{fmt::Write as _, slice};
 
 use serde::{Deserialize, Serialize};
 
-use crate::database::store::ArtistId;
+use crate::database::store::{ArtistId, IndexKeysRef};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ArtistCreditItem {
@@ -88,6 +88,12 @@ impl ArtistCredit {
                 Some(text)
             }
         }
+    }
+}
+
+impl IndexKeysRef<ArtistId> for ArtistCredit {
+    fn for_each_key_ref(&self, f: impl FnMut(&ArtistId)) {
+        self.ids().for_each(f);
     }
 }
 

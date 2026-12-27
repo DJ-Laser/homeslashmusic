@@ -1,14 +1,12 @@
 use std::{fmt::Display, mem};
 
+use hsm_server_macros::Indexable;
 use log::error;
 use serde::{Deserialize, Serialize};
 
 use crate::database::{
     sources::ArtistLocation,
-    store::{
-        AlbumId, DatabaseStore, Lookup, MissingDatabaseId, MusicBrainzId, SongId,
-        releases::ReleaseId,
-    },
+    store::{DatabaseStore, EntityIndexes, MissingDatabaseId, MusicBrainzId},
 };
 
 slotmap::new_key_type! {
@@ -16,54 +14,20 @@ slotmap::new_key_type! {
 }
 
 impl Display for ArtistId {
-    #[expect(
-        clippy::use_debug,
-        reason = "slotmap debug formats as \"{idx}v{gen}\", which is a good key representation"
-    )]
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{self:?}")
+        write!(f, "{}", self.0.as_ffi())
     }
 }
 
-#[derive(Debug, Clone, Default)]
-pub struct DerivedArtistData {
-    pub(super) songs: Vec<SongId>,
-    pub(super) releases: Vec<ReleaseId>,
-    pub(super) albums: Vec<AlbumId>,
-}
-
-impl DerivedArtistData {
-    /// Songs by this artist.
-    pub fn songs(&self) -> &Vec<SongId> {
-        &self.songs
-    }
-
-    /// Releases by this artist.
-    pub fn releases(&self) -> &Vec<ReleaseId> {
-        &self.releases
-    }
-
-    /// Albums by this artist.
-    pub fn albums(&self) -> &Vec<AlbumId> {
-        &self.albums
-    }
-
-    pub(super) fn clear(&mut self) {
-        self.songs.clear();
-        self.releases.clear();
-        self.albums.clear();
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Indexable, Serialize, Deserialize)]
+#[indexable(id = ArtistId, indexes = EntityIndexes)]
 pub struct ArtistData {
     /// The musicbrainz Artist id.
+    #[indexable(container = artist_by_mbid)]
     pub mbid: Option<MusicBrainzId>,
     /// The locations of this artist.
+    #[indexable(container = artist_by_location)]
     pub locations: Vec<ArtistLocation>,
-    /// Artist data derrived other database entries.
-    #[serde(skip)]
-    pub derived: DerivedArtistData,
 
     /// Name of the artist.
     pub name: String,
@@ -79,19 +43,15 @@ impl DatabaseStore {
     }
 
     pub fn lookup_artist_by_mbid(&self, mbid: MusicBrainzId) -> Option<ArtistId> {
-        self.lookup.artist_by_mbid.get(&mbid).copied()
+        self.indexes.artist_by_mbid.get(&mbid)
     }
 
     pub fn lookup_artist_by_location(&self, location: &ArtistLocation) -> Option<ArtistId> {
-        self.lookup.artist_by_location.get(location).copied()
+        self.indexes.artist_by_location.get(location)
     }
 
     fn insert_artist(&mut self, artist: ArtistData) -> ArtistId {
-        self.artists.insert_with_key(|id| {
-            self.lookup.insert_artist(&artist, id);
-
-            artist
-        })
+        self.artists.insert(artist, &mut self.indexes)
     }
 
     pub fn add_location_to_artist_by_mbid(
@@ -103,13 +63,15 @@ impl DatabaseStore {
             return Err(location);
         };
 
-        if let Some(db_artist) = self.artists.get_mut(id)
-            && !db_artist.locations.contains(&location)
-        {
-            db_artist.locations.push(location.clone());
-        }
-
-        self.lookup.artist_by_location.insert(location, id);
+        self.artists.update_with(
+            id,
+            |artist| {
+                if !artist.locations.contains(&location) {
+                    artist.locations.push(location.clone());
+                }
+            },
+            &mut self.indexes,
+        );
 
         Ok(id)
     }
@@ -119,49 +81,41 @@ impl DatabaseStore {
         mbid: MusicBrainzId,
         mut artist: ArtistData,
     ) -> ArtistId {
+        artist.mbid = Some(mbid);
+
         let Some(id) = self.lookup_artist_by_mbid(mbid) else {
-            artist.mbid = Some(mbid);
             return self.insert_artist(artist);
         };
 
-        let Some(db_artist) = self.artists.get_mut(id) else {
+        if self
+            .artists
+            .update_with(
+                id,
+                |old_artist| {
+                    for location in mem::take(&mut old_artist.locations) {
+                        if !artist.locations.contains(&location) {
+                            artist.locations.push(location);
+                        }
+                    }
+
+                    *old_artist = artist;
+                },
+                &mut self.indexes,
+            )
+            .is_none()
+        {
             error!(
                 "Error updating artist with mbid {}: {}",
                 mbid,
                 MissingDatabaseId::Artist(id)
             );
-
-            return self.insert_artist(artist);
         };
-
-        for location in &artist.locations {
-            if !db_artist.locations.contains(location) {
-                self.lookup.artist_by_location.insert(location.clone(), id);
-            }
-        }
-
-        for location in db_artist.locations.drain(..) {
-            if !artist.locations.contains(&location) {
-                artist.locations.push(location);
-            }
-        }
-
-        let old_artist = mem::replace(db_artist, artist);
-        db_artist.derived = old_artist.derived;
 
         id
     }
 
     pub fn remove_artist(&mut self, id: ArtistId) {
-        if let Some(artist) = self.artists.remove(id) {
-            if let Some(mbid) = artist.mbid {
-                self.lookup.artist_by_mbid.remove(&mbid);
-            }
-
-            for location in artist.locations {
-                self.lookup.artist_by_location.remove(&location);
-            }
-        }
+        self.artists.remove(id, &mut self.indexes);
     }
 
     pub fn get_artist_summary(
@@ -186,9 +140,10 @@ impl DatabaseStore {
     ) -> Result<hsm_ipc::ArtistDetails, MissingDatabaseId> {
         let artist = self.get_artist(id)?;
 
-        let songs = artist
-            .derived
-            .songs()
+        let songs = self
+            .indexes
+            .artist_songs
+            .get(&id)
             .iter()
             .map(|&song_id| {
                 let song = self.get_song(song_id)?;
@@ -199,9 +154,10 @@ impl DatabaseStore {
             })
             .collect::<Result<Vec<_>, MissingDatabaseId>>()?;
 
-        let releases = artist
-            .derived
-            .releases()
+        let releases = self
+            .indexes
+            .artist_releases
+            .get(&id)
             .iter()
             .map(|&release_id| {
                 let release = self.get_release(release_id)?;
@@ -212,9 +168,10 @@ impl DatabaseStore {
             })
             .collect::<Result<Vec<_>, MissingDatabaseId>>()?;
 
-        let albums = artist
-            .derived
-            .albums()
+        let albums = self
+            .indexes
+            .artist_albums
+            .get(&id)
             .iter()
             .map(|&album_id| {
                 let album = self.get_album(album_id)?;
@@ -236,17 +193,5 @@ impl DatabaseStore {
             releases,
             albums,
         })
-    }
-}
-
-impl Lookup {
-    pub fn insert_artist(&mut self, artist: &ArtistData, id: ArtistId) {
-        if let Some(mbid) = artist.mbid {
-            self.artist_by_mbid.insert(mbid, id);
-        }
-
-        for location in &artist.locations {
-            self.artist_by_location.insert(location.clone(), id);
-        }
     }
 }

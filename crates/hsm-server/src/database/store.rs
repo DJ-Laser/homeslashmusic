@@ -7,20 +7,22 @@ mod providers;
 mod releases;
 mod search;
 mod songs;
+mod tables;
 mod track_groups;
 mod tracks;
 
-use std::collections::HashMap;
-
-use hsm_ipc::InsertItem;
+use hsm_ipc::{InsertItem, SongRelationship};
 use serde::{Deserialize, Serialize};
-use slotmap::{DenseSlotMap, Key as _};
+use slotmap::Key as _;
 use thiserror::Error;
 
 use crate::{
     audio::NewTrackListEntry,
-    database::sources::{
-        ArtistLocation, PlaylistLocation, TrackGroupLocation, TrackLocation, UpdateState,
+    database::{
+        sources::{
+            ArtistLocation, PlaylistLocation, TrackGroupLocation, TrackLocation, UpdateState,
+        },
+        store::tables::{EntityTable, MappedIndex, MultiIndex, UniqueIndex, impl_index_keys},
     },
 };
 
@@ -33,6 +35,7 @@ pub use providers::*;
 pub use releases::*;
 pub use search::*;
 pub use songs::*;
+pub use tables::{IndexContainer, IndexKeys, IndexKeysRef, IndexOperation};
 pub use track_groups::*;
 pub use tracks::*;
 
@@ -78,44 +81,103 @@ pub enum MissingDatabaseId {
     Playlist(PlaylistId),
 }
 
-#[derive(Debug, Default)]
-struct Lookup {
-    track: HashMap<TrackLocation, TrackId>,
-    track_group: HashMap<TrackGroupLocation, TrackGroupId>,
-    playlist: HashMap<PlaylistLocation, PlaylistId>,
+impl_index_keys!(
+    TrackLocation,
+    TrackGroupLocation,
+    PlaylistLocation,
+    ArtistLocation,
+    MusicBrainzId,
+    TrackId,
+    TrackGroupId,
+    SongId,
+    ReleaseId,
+    AlbumId,
+    ArtistId,
+    PlaylistId,
+);
 
-    song: HashMap<MusicBrainzId, SongId>,
-    release: HashMap<MusicBrainzId, ReleaseId>,
-    album: HashMap<MusicBrainzId, AlbumId>,
-    artist_by_mbid: HashMap<MusicBrainzId, ArtistId>,
-    artist_by_location: HashMap<ArtistLocation, ArtistId>,
+#[derive(Debug, Default)]
+struct EntityIndexes {
+    // Entity locations (unique)
+    track_by_location: UniqueIndex<TrackLocation, TrackId>,
+    track_group_by_location: UniqueIndex<TrackGroupLocation, TrackGroupId>,
+    playlist_by_location: UniqueIndex<PlaylistLocation, PlaylistId>,
+    artist_by_location: UniqueIndex<ArtistLocation, ArtistId>,
+
+    // Entity musicbrainz ids (unique)
+    song_by_mbid: UniqueIndex<MusicBrainzId, SongId>,
+    release_by_mbid: UniqueIndex<MusicBrainzId, ReleaseId>,
+    album_by_mbid: UniqueIndex<MusicBrainzId, AlbumId>,
+    artist_by_mbid: UniqueIndex<MusicBrainzId, ArtistId>,
+
+    // Track resolution sorted hierarchy (one to many)
+    song_tracks: MultiIndex<SongId, TrackId>,
+    track_group_tracks: MultiIndex<TrackGroupId, TrackId>,
+    release_track_groups: MultiIndex<ReleaseId, TrackGroupId>,
+    album_releases: MultiIndex<AlbumId, ReleaseId>,
+
+    // Membership/credit relations (one to many)
+    song_in_releases: MultiIndex<SongId, ReleaseId>,
+    song_in_albums: MultiIndex<SongId, AlbumId>,
+    artist_songs: MultiIndex<ArtistId, SongId>,
+    artist_releases: MultiIndex<ArtistId, ReleaseId>,
+    artist_albums: MultiIndex<ArtistId, AlbumId>,
+
+    // Song to song relations (many to many)
+    song_related_to: MappedIndex<SongId, MultiIndex<SongRelationship, SongId>>,
+
+    // Playlist inclusion relations (one to many)
+    song_in_playlists: MultiIndex<SongId, PlaylistId>,
+    release_in_playlists: MultiIndex<ReleaseId, PlaylistId>,
+    album_in_playlists: MultiIndex<AlbumId, PlaylistId>,
+    playlist_in_playlists: MultiIndex<PlaylistId, PlaylistId>,
 }
 
-impl Lookup {
+impl EntityIndexes {
     fn clear(&mut self) {
-        self.track.clear();
-        self.track_group.clear();
-        self.playlist.clear();
-        self.song.clear();
-        self.album.clear();
-        self.artist_by_mbid.clear();
+        self.track_by_location.clear();
+        self.track_group_by_location.clear();
+        self.playlist_by_location.clear();
         self.artist_by_location.clear();
+
+        self.song_by_mbid.clear();
+        self.release_by_mbid.clear();
+        self.album_by_mbid.clear();
+        self.artist_by_mbid.clear();
+
+        self.song_tracks.clear();
+        self.track_group_tracks.clear();
+        self.release_track_groups.clear();
+        self.album_releases.clear();
+
+        self.song_in_releases.clear();
+        self.song_in_albums.clear();
+        self.artist_songs.clear();
+        self.artist_releases.clear();
+        self.artist_albums.clear();
+
+        self.song_related_to.clear();
+
+        self.song_in_playlists.clear();
+        self.release_in_playlists.clear();
+        self.album_in_playlists.clear();
+        self.playlist_in_playlists.clear();
     }
 }
 
 #[derive(Debug, Serialize, Deserialize, Default)]
 pub struct DatabaseStore {
-    tracks: DenseSlotMap<TrackId, TrackData>,
-    track_groups: DenseSlotMap<TrackGroupId, TrackGroupData>,
-    playlists: DenseSlotMap<PlaylistId, PlaylistData>,
+    tracks: EntityTable<TrackId, TrackData>,
+    track_groups: EntityTable<TrackGroupId, TrackGroupData>,
+    playlists: EntityTable<PlaylistId, PlaylistData>,
 
-    songs: DenseSlotMap<SongId, SongData>,
-    releases: DenseSlotMap<ReleaseId, ReleaseData>,
-    albums: DenseSlotMap<AlbumId, AlbumData>,
-    artists: DenseSlotMap<ArtistId, ArtistData>,
+    songs: EntityTable<SongId, SongData>,
+    releases: EntityTable<ReleaseId, ReleaseData>,
+    albums: EntityTable<AlbumId, AlbumData>,
+    artists: EntityTable<ArtistId, ArtistData>,
 
     #[serde(skip)]
-    lookup: Lookup,
+    indexes: EntityIndexes,
     #[serde(skip)]
     provider_priorities: ProviderPriorities,
     preference_overrides: PreferrenceOverrides,
@@ -125,8 +187,9 @@ pub struct DatabaseStore {
 impl DatabaseStore {
     pub fn rebuild_providers(&mut self, priorities: ProviderPriorities) {
         self.provider_priorities = priorities;
+        todo!()
 
-        let song_ids: Vec<_> = self.songs.keys().collect();
+        /*let song_ids: Vec<_> = self.songs.keys().collect();
         for song_id in song_ids {
             Self::sort_song_tracks(
                 song_id,
@@ -147,133 +210,79 @@ impl DatabaseStore {
                 &self.preference_overrides,
                 &self.provider_priorities,
             );
-        }
+        }*/
     }
 
     pub fn rebuild_derived(&mut self) {
-        self.lookup.clear();
+        self.indexes.clear();
+        self.tracks.reindex_all(&mut self.indexes);
+        self.track_groups.reindex_all(&mut self.indexes);
+        self.releases.reindex_all(&mut self.indexes);
+        self.albums.reindex_all(&mut self.indexes);
+        self.songs.reindex_all(&mut self.indexes);
+        self.artists.reindex_all(&mut self.indexes);
+        self.playlists.reindex_all(&mut self.indexes);
 
-        for track_group in self.track_groups.values_mut() {
-            track_group.derived.clear();
-        }
-        for song in self.songs.values_mut() {
-            song.derived.clear();
-        }
-        for release in self.releases.values_mut() {
-            release.derived.clear();
-        }
-        for album in self.albums.values_mut() {
-            album.derived.clear();
-        }
-        for artist in self.artists.values_mut() {
-            artist.derived.clear();
-        }
-        for playlist in self.playlists.values_mut() {
-            playlist.derived.clear();
-        }
-
-        for (id, track) in &self.tracks {
-            self.lookup.insert_track(track, id);
-            Self::update_track_links(
-                &self.tracks,
-                &mut self.track_groups,
-                &mut self.songs,
-                &mut self.releases,
-                &mut self.albums,
-                &self.preference_overrides,
-                &self.provider_priorities,
-                id,
-                track,
-                false,
-            );
-        }
-
-        for (id, track_group) in &self.track_groups {
-            self.lookup.insert_track_group(track_group, id);
-            Self::update_track_group_links(
-                &self.tracks,
-                &self.track_groups,
-                &mut self.songs,
-                &mut self.releases,
-                &mut self.albums,
-                &self.preference_overrides,
-                &self.provider_priorities,
-                id,
-                track_group,
-                false,
-            );
-        }
-
-        let mut song_ids = Vec::with_capacity(self.songs.len());
-        for (id, song) in &self.songs {
-            self.lookup.insert_song(song, id);
-            Self::update_song_links(&mut self.artists, id, song, false);
-            song_ids.push(id);
-        }
-
-        for id in song_ids {
-            Self::update_song_relationship_links(&mut self.songs, id, false);
-        }
-
-        for (id, release) in &self.releases {
-            self.lookup.insert_release(release, id);
-            Self::update_release_links(
-                &self.tracks,
-                &self.track_groups,
-                &mut self.songs,
-                &self.releases,
-                &mut self.albums,
-                &mut self.artists,
-                &self.preference_overrides,
-                &self.provider_priorities,
-                id,
-                release,
-                false,
-            );
-        }
-
-        for (id, album) in &self.albums {
-            self.lookup.insert_album(album, id);
-            Self::update_album_links(&mut self.artists, id, album, false);
-        }
-
-        for (id, artist) in &self.artists {
-            self.lookup.insert_artist(artist, id);
-        }
-
-        let mut playlist_ids = Vec::with_capacity(self.playlists.len());
-        for (id, playlist) in &self.playlists {
-            self.lookup.insert_playlist(playlist, id);
-            playlist_ids.push(id);
-        }
-
-        for id in playlist_ids {
-            Self::update_playlist_links(
-                &mut self.songs,
-                &mut self.releases,
-                &mut self.albums,
-                &mut self.playlists,
-                id,
-                false,
-            );
-        }
+        //self.rebuild_providers();
     }
 
     pub fn purge_orphaned_entities(&mut self) {
-        // Remove songs in a loop to catch long relationship chains
+        // 1. Remove orphaned releases before songs and albums
+        let remove_releases: Vec<_> = self
+            .releases
+            .keys()
+            .filter_map(|id| {
+                if self.indexes.release_track_groups.contains_key(&id)
+                    || self.indexes.release_in_playlists.contains_key(&id)
+                {
+                    return None;
+                }
+
+                Some(id)
+            })
+            .collect();
+
+        for id in remove_releases {
+            self.preference_overrides.release_track_groups.remove(&id);
+            self.remove_release(id);
+        }
+
+        // 2. Remove orphaned albums before songs
+        let remove_albums: Vec<_> = self
+            .albums
+            .keys()
+            .filter_map(|id| {
+                if self.indexes.album_releases.contains_key(&id)
+                    || self.indexes.album_in_playlists.contains_key(&id)
+                {
+                    return None;
+                }
+
+                Some(id)
+            })
+            .collect();
+
+        for id in remove_albums {
+            self.preference_overrides.album_releases.remove(&id);
+            self.remove_album(id);
+        }
+
+        // 3. Remove orphaned songs in a loop to catch long relationship chains
         loop {
             let remove_songs: Vec<_> = self
                 .songs
-                .iter()
-                .filter_map(|(id, song)| {
-                    if song.derived.tracks.is_empty()
-                        && song.derived.in_playlists.is_empty()
-                        && song.derived.related_to.is_empty()
+                .keys()
+                .filter_map(|id| {
+                    if self.indexes.song_tracks.contains_key(&id)
+                        || self.indexes.song_in_playlists.contains_key(&id)
+                        || self.indexes.song_in_releases.contains_key(&id)
+                        || self.indexes.song_in_albums.contains_key(&id)
+                        || self.indexes.song_related_to.contains_key(&id)
                     {
-                        return Some(id);
+                        return None;
                     }
 
-                    None
+                    Some(id)
                 })
                 .collect();
 
@@ -282,38 +291,24 @@ impl DatabaseStore {
             }
 
             for id in remove_songs {
+                self.preference_overrides.song_tracks.remove(&id);
                 self.remove_song(id);
             }
         }
 
-        let remove_albums: Vec<_> = self
-            .albums
-            .iter()
-            .filter_map(|(id, album)| {
-                if album.derived.releases.is_empty() && album.derived.in_playlists.is_empty() {
-                    return Some(id);
-                }
-
-                None
-            })
-            .collect();
-
-        for id in remove_albums {
-            self.remove_album(id);
-        }
-
+        // 4. Remove orphaned artists after releases/songs/albums
         let remove_artists: Vec<_> = self
             .artists
-            .iter()
-            .filter_map(|(id, artist)| {
-                if artist.derived.songs.is_empty()
-                    && artist.derived.releases.is_empty()
-                    && artist.derived.albums.is_empty()
+            .keys()
+            .filter_map(|id| {
+                if self.indexes.artist_songs.contains_key(&id)
+                    || self.indexes.artist_releases.contains_key(&id)
+                    || self.indexes.artist_albums.contains_key(&id)
                 {
-                    return Some(id);
+                    return None;
                 }
 
-                None
+                Some(id)
             })
             .collect();
 
@@ -416,63 +411,49 @@ impl DatabaseStore {
         match *item {
             InsertItem::Track(track_id) => push_track(track_id.into())?,
             InsertItem::TrackGroup(track_group_id) => {
-                let track_group_id = track_group_id.into();
-                let track_group = self.get_track_group(track_group_id)?;
-
-                for track in track_group.derived.tracks() {
+                for track in self.indexes.track_group_tracks.get(&track_group_id.into()) {
                     push_track(*track)?;
                 }
             }
 
             InsertItem::Song(song_id) => {
                 let song_id = song_id.into();
-                let song = self.get_song(song_id)?;
 
                 push_track(
-                    *song
-                        .derived
-                        .tracks()
+                    *self
+                        .indexes
+                        .song_tracks
+                        .get(&song_id)
                         .first()
                         .ok_or(InsertItemError::SongNoTracks(song_id))?,
                 )?;
             }
             InsertItem::Release(release_id) => {
                 let release_id = release_id.into();
-                let release = self.get_release(release_id)?;
 
-                let track_group_id = *release
-                    .derived
-                    .track_groups()
+                let track_group_id = *self
+                    .indexes
+                    .release_track_groups
+                    .get(&release_id)
                     .first()
                     .ok_or(InsertItemError::ReleaseNoTrackGroups(release_id))?;
 
-                let track_group = self.get_track_group(track_group_id)?;
-
-                for track in track_group.derived.tracks() {
+                for track in self.indexes.track_group_tracks.get(&track_group_id) {
                     push_track(*track)?;
                 }
             }
             InsertItem::Album(album_id) => {
                 let album_id = album_id.into();
-                let album = self.get_album(album_id)?;
 
-                let release_id = *album
-                    .derived
-                    .releases()
-                    .first()
+                let track_group_id = self
+                    .indexes
+                    .album_releases
+                    .get(&album_id)
+                    .iter()
+                    .find_map(|rid| self.indexes.release_track_groups.get(rid).first().copied())
                     .ok_or(InsertItemError::AlbumNoTrackGroups(album_id))?;
 
-                let release = self.get_release(release_id)?;
-
-                let track_group_id = *release
-                    .derived
-                    .track_groups()
-                    .first()
-                    .ok_or(InsertItemError::AlbumNoTrackGroups(album_id))?;
-
-                let track_group = self.get_track_group(track_group_id)?;
-
-                for track in track_group.derived.tracks() {
+                for track in self.indexes.track_group_tracks.get(&track_group_id) {
                     push_track(*track)?;
                 }
             }
