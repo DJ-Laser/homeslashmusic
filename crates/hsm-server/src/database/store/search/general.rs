@@ -7,7 +7,7 @@ use hsm_ipc::{
 };
 
 use crate::database::store::{
-    AlbumData, DatabaseStore, SongData, releases::ReleaseData, search::SearchEngine,
+    AlbumId, DatabaseStore, SongId, releases::ReleaseData, search::SearchEngine,
 };
 
 fn title_or_name(res: &SearchResult) -> &str {
@@ -30,17 +30,17 @@ fn insert_item_title(res: &InsertItemSummary) -> &str {
 }
 
 impl DatabaseStore {
-    fn should_include_song(&self, song: &SongData, single_mode: SearchSingleMode) -> bool {
-        !(single_mode == SearchSingleMode::ExcludeSongs && self.is_song_single(song))
+    fn should_include_song(&self, id: SongId, single_mode: SearchSingleMode) -> bool {
+        !(single_mode == SearchSingleMode::ExcludeSongs && self.is_song_single(id))
     }
 
     fn should_include_album(
         &self,
-        album: &AlbumData,
+        id: AlbumId,
         single_mode: SearchSingleMode,
         release_mode: SearchReleaseMode,
     ) -> bool {
-        if single_mode == SearchSingleMode::ExcludeAlbums && self.is_album_single(album) {
+        if single_mode == SearchSingleMode::ExcludeAlbums && self.is_album_single(id) {
             return false;
         }
 
@@ -48,7 +48,7 @@ impl DatabaseStore {
             SearchReleaseMode::Both
             | SearchReleaseMode::CollapseSingleRelease
             | SearchReleaseMode::AlbumsOnly => true,
-            SearchReleaseMode::AlbumsOrReleases => album.derived.releases().len() <= 1,
+            SearchReleaseMode::AlbumsOrReleases => self.indexes.album_releases.get(&id).len() <= 1,
             SearchReleaseMode::ReleasesOnly => false,
         }
     }
@@ -65,9 +65,9 @@ impl DatabaseStore {
 
         match release_mode {
             SearchReleaseMode::Both | SearchReleaseMode::ReleasesOnly => true,
-            SearchReleaseMode::CollapseSingleRelease | SearchReleaseMode::AlbumsOrReleases => self
-                .get_album(release.album)
-                .map_or(true, |album| album.derived.releases().len() > 1),
+            SearchReleaseMode::CollapseSingleRelease | SearchReleaseMode::AlbumsOrReleases => {
+                self.indexes.album_releases.get(&release.album).len() > 1
+            }
             SearchReleaseMode::AlbumsOnly => false,
         }
     }
@@ -83,9 +83,9 @@ impl DatabaseStore {
         Q: SearchQuery,
     {
         engine.search_into(
-            &self.songs,
+            self.songs.iter(),
             |(id, song), key, scorer| {
-                if !self.should_include_song(song, single_mode) {
+                if !self.should_include_song(id, single_mode) {
                     return None;
                 }
 
@@ -112,7 +112,7 @@ impl DatabaseStore {
         }
 
         engine.search_into(
-            &self.releases,
+            self.releases.iter(),
             |(id, release), key, scorer| {
                 if !self.should_include_release(release, single_mode, release_mode) {
                     return None;
@@ -141,9 +141,9 @@ impl DatabaseStore {
         }
 
         engine.search_into(
-            &self.albums,
+            self.albums.iter(),
             |(id, album), key, scorer| {
-                if !self.should_include_album(album, single_mode, release_mode) {
+                if !self.should_include_album(id, single_mode, release_mode) {
                     return None;
                 }
 
@@ -164,7 +164,7 @@ impl DatabaseStore {
         Q: SearchQuery,
     {
         engine.search_into(
-            &self.artists,
+            self.artists.iter(),
             |(id, artist), key, scorer| self.score_artist(id, artist, map_key(key)?, scorer),
             |(id, _)| self.get_artist_summary(id).map(&map_out),
             out,
@@ -181,7 +181,7 @@ impl DatabaseStore {
         Q: SearchQuery,
     {
         engine.search_into(
-            &self.playlists,
+            self.playlists.iter(),
             |(id, playlist), key, scorer| Self::score_playlist(id, playlist, map_key(key)?, scorer),
             |(id, _)| self.get_playlist_summary(id).map(&map_out),
             out,

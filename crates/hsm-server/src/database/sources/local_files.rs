@@ -13,10 +13,9 @@ use thiserror::Error;
 use crate::database::{
     sources::{ArtistLocation, TrackGroupLocation, TrackLocation, UpdateContext},
     store::{
-        AlbumData, AlbumId, ArtistCredit, ArtistData, ArtistId, DerivedAlbumData,
-        DerivedArtistData, DerivedReleaseData, DerivedSongData, DerivedTrackGroupData,
-        MbidQueryType, MusicBrainzId, ReleaseData, ReleaseId, ReplayGain, SongData, SongId,
-        TrackData, TrackGroupData, TrackGroupId, TrackId,
+        AlbumData, AlbumId, ArtistCredit, ArtistData, ArtistId, MbidQueryType, MusicBrainzId,
+        ReleaseData, ReleaseId, ReplayGain, SongData, SongId, TrackData, TrackGroupData,
+        TrackGroupId, TrackId,
     },
 };
 
@@ -97,7 +96,6 @@ fn get_artists(ctx: &UpdateContext, tag: &Tag, album: bool) -> Vec<ArtistId> {
                 ArtistData {
                     mbid: Some(mbid),
                     locations: location.into_iter().collect(),
-                    derived: DerivedArtistData::default(),
 
                     name: name.unwrap_or("Unknown Artist").into(),
                     sort_name: None,
@@ -185,7 +183,6 @@ fn get_song(ctx: &UpdateContext, tag: &Tag, file_name: &str) -> SongId {
 
         db.update_or_insert_song(SongData {
             mbid,
-            derived: DerivedSongData::default(),
 
             title: title.unwrap_or_else(|| file_name.into()),
             length,
@@ -226,7 +223,6 @@ fn get_album(ctx: &UpdateContext, tag: &Tag, file_name: &str) -> AlbumId {
 
         db.update_or_insert_album(AlbumData {
             mbid,
-            derived: DerivedAlbumData::default(),
 
             title,
             first_release_date,
@@ -263,7 +259,6 @@ fn get_release(ctx: &UpdateContext, tag: &Tag, file_name: &str) -> ReleaseId {
 
         db.update_or_insert_release(ReleaseData {
             mbid,
-            derived: DerivedReleaseData::default(),
 
             album,
             songs: Vec::new(),
@@ -299,7 +294,6 @@ async fn get_track_group(ctx: &UpdateContext, tag: &Tag, file_name: &str) -> Opt
         db.update_or_insert_track_group(TrackGroupData {
             provider: ctx.provider().clone(),
             location: guard.location(),
-            derived: DerivedTrackGroupData::default(),
 
             release,
         })

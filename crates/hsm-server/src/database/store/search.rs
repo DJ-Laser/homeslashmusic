@@ -17,7 +17,7 @@ impl DatabaseStore {
     pub fn search_songs(&self, query: &SongSearchQuery) -> hsm_ipc::SearchPage<SongSummary> {
         SearchEngine::search(
             query,
-            &self.songs,
+            self.songs.iter(),
             |(id, song), key, pat| self.score_song(id, song, key.into(), pat),
             |(id, _)| self.get_song_summary(id),
             Self::sort_song,
@@ -30,7 +30,7 @@ impl DatabaseStore {
     ) -> hsm_ipc::SearchPage<ReleaseSummary> {
         SearchEngine::search(
             query,
-            &self.releases,
+            self.releases.iter(),
             |(id, song), key, pat| self.score_release(id, song, key.into(), pat),
             |(id, _)| self.get_release_summary(id),
             Self::sort_release,
@@ -40,7 +40,7 @@ impl DatabaseStore {
     pub fn search_albums(&self, query: &AlbumSearchQuery) -> hsm_ipc::SearchPage<AlbumSummary> {
         SearchEngine::search(
             query,
-            &self.albums,
+            self.albums.iter(),
             |(id, album), key, pat| self.score_album(id, album, key.into(), pat),
             |(id, _)| self.get_album_summary(id),
             Self::sort_album,
@@ -50,7 +50,7 @@ impl DatabaseStore {
     pub fn search_artists(&self, query: &ArtistSearchQuery) -> hsm_ipc::SearchPage<ArtistSummary> {
         SearchEngine::search(
             query,
-            &self.artists,
+            self.artists.iter(),
             |(id, artist), key, pat| self.score_artist(id, artist, key.into(), pat),
             |(id, _)| self.get_artist_summary(id),
             Self::sort_artist,
@@ -63,7 +63,7 @@ impl DatabaseStore {
     ) -> hsm_ipc::SearchPage<PlaylistSummary> {
         SearchEngine::search(
             query,
-            &self.playlists,
+            self.playlists.iter(),
             |(id, playlist), key, pat| Self::score_playlist(id, playlist, key.into(), pat),
             |(id, _)| self.get_playlist_summary(id),
             Self::sort_playlist,

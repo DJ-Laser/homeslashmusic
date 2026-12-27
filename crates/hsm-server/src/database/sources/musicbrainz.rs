@@ -20,8 +20,7 @@ use crate::database::{
     DatabaseHandle,
     store::{
         AlbumData, AlbumId, ArtistCredit, ArtistCreditItem, ArtistData, ArtistId, DatabaseStore,
-        DerivedAlbumData, DerivedArtistData, DerivedReleaseData, DerivedSongData, MusicBrainzId,
-        ReleaseData, ReleaseId, SongData, SongId,
+        MusicBrainzId, ReleaseData, ReleaseId, SongData, SongId,
     },
 };
 
@@ -85,7 +84,6 @@ fn insert_artist(
     let artist = ArtistData {
         mbid: Some(mbid),
         locations: Vec::new(),
-        derived: DerivedArtistData::default(),
 
         name: mb_artist.name,
         sort_name: Some(mb_artist.sort_name),
@@ -110,7 +108,6 @@ fn insert_album(
 
     let album = AlbumData {
         mbid: Some(mbid),
-        derived: DerivedAlbumData::default(),
 
         title: mb_release_group.title,
         first_release_date: mb_release_group.first_release_date.map(Into::into),
@@ -143,7 +140,6 @@ fn insert_song(
 
     let song = SongData {
         mbid: Some(mbid),
-        derived: DerivedSongData::default(),
 
         title: mb_recording.title,
         length: mb_recording
@@ -208,7 +204,6 @@ fn insert_release(
 
     let release = ReleaseData {
         mbid: Some(mbid),
-        derived: DerivedReleaseData::default(),
 
         album,
         songs,
