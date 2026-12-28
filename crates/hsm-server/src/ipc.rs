@@ -670,7 +670,7 @@ impl RequestHandler for AppHandle {
         &self,
         requests::SetSongPreferredTracks(id, track_ids): requests::SetSongPreferredTracks,
     ) -> Result<(), hsm_ipc::ProtocolError> {
-        self.database.set_song_preferred_tracks(id, track_ids)?;
+        self.database.set_song_preferred_tracks(id, track_ids);
 
         Ok(())
     }
@@ -680,7 +680,7 @@ impl RequestHandler for AppHandle {
         requests::SetReleasePreferredTrackGroups(id, group_ids): requests::SetReleasePreferredTrackGroups,
     ) -> Result<(), hsm_ipc::ProtocolError> {
         self.database
-            .set_release_preferred_track_groups(id, group_ids)?;
+            .set_release_preferred_track_groups(id, group_ids);
 
         Ok(())
     }
@@ -689,8 +689,7 @@ impl RequestHandler for AppHandle {
         &self,
         requests::SetAlbumPreferredReleases(id, release_ids): requests::SetAlbumPreferredReleases,
     ) -> Result<(), hsm_ipc::ProtocolError> {
-        self.database
-            .set_album_preferred_releases(id, release_ids)?;
+        self.database.set_album_preferred_releases(id, release_ids);
 
         Ok(())
     }

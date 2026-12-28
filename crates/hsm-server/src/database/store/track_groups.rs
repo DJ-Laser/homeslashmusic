@@ -44,8 +44,19 @@ impl DatabaseStore {
         self.track_group_by_location(location)
     }
 
+    fn on_track_group_changed(&mut self, release_id: Option<ReleaseId>) {
+        if let Some(release_id) = release_id {
+            self.sort_release_track_groups(release_id);
+        }
+    }
+
     fn insert_track_group(&mut self, track_group: TrackGroupData) -> TrackGroupId {
-        self.track_groups.insert(track_group, &mut self.indexes)
+        let release_id = track_group.release;
+
+        let id = self.track_groups.insert(track_group, &mut self.indexes);
+        self.on_track_group_changed(Some(release_id));
+
+        id
     }
 
     pub fn update_or_insert_track_group(&mut self, track_group: TrackGroupData) -> TrackGroupId {
@@ -53,22 +64,28 @@ impl DatabaseStore {
             return self.insert_track_group(track_group);
         };
 
-        if self
-            .track_groups
-            .update(id, track_group, &mut self.indexes)
-            .is_none()
-        {
+        let new_release = track_group.release;
+
+        let Some(old_group) = self.track_groups.update(id, track_group, &mut self.indexes) else {
             error!(
                 "Error updating track group: {}",
                 MissingDatabaseId::TrackGroup(id)
             );
+            return id;
         };
+
+        self.on_track_group_changed(Some(new_release));
+        self.on_track_group_changed(
+            (old_group.release != new_release).then_some(old_group.release),
+        );
 
         id
     }
 
     pub fn remove_track_group(&mut self, id: TrackGroupId) {
-        self.track_groups.remove(id, &mut self.indexes);
+        if let Some(removed) = self.track_groups.remove(id, &mut self.indexes) {
+            self.on_track_group_changed(Some(removed.release));
+        }
     }
 
     pub fn get_track_group_id_bundle(

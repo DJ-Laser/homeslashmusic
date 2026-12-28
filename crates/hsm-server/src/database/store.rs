@@ -155,36 +155,31 @@ pub struct DatabaseStore {
 }
 
 impl DatabaseStore {
-    pub fn rebuild_providers(&mut self, priorities: ProviderPriorities) {
-        self.provider_priorities = priorities;
-        todo!()
-
-        /*let song_ids: Vec<_> = self.songs.keys().collect();
+    pub fn sort_all_indexes(&mut self) {
+        let song_ids: Vec<_> = self.songs.keys().collect();
         for song_id in song_ids {
-            Self::sort_song_tracks(
-                song_id,
-                &self.tracks,
-                &mut self.songs,
-                &self.preference_overrides,
-                &self.provider_priorities,
-            );
+            self.sort_song_tracks(song_id);
         }
 
         let release_ids: Vec<_> = self.releases.keys().collect();
         for release_id in release_ids {
-            Self::sort_release_track_groups(
-                release_id,
-                &self.track_groups,
-                &mut self.releases,
-                &mut self.albums,
-                &self.preference_overrides,
-                &self.provider_priorities,
-            );
-        }*/
+            self.sort_release_track_groups(release_id);
+        }
+
+        let album_ids: Vec<_> = self.albums.keys().collect();
+        for album_id in album_ids {
+            self.sort_album_releases(album_id);
+        }
+    }
+
+    pub fn rebuild_providers(&mut self, priorities: ProviderPriorities) {
+        self.provider_priorities = priorities;
+        self.sort_all_indexes();
     }
 
     pub fn rebuild_derived(&mut self) {
         self.indexes.clear();
+
         self.tracks.reindex_all(&mut self.indexes);
         self.track_groups.reindex_all(&mut self.indexes);
         self.releases.reindex_all(&mut self.indexes);
@@ -193,7 +188,7 @@ impl DatabaseStore {
         self.artists.reindex_all(&mut self.indexes);
         self.playlists.reindex_all(&mut self.indexes);
 
-        //self.rebuild_providers();
+        self.sort_all_indexes();
     }
 
     pub fn purge_orphaned_entities(&mut self) {

@@ -504,11 +504,7 @@ impl DatabaseHandle {
         })
     }
 
-    pub fn set_song_preferred_tracks(
-        &self,
-        id: hsm_ipc::SongId,
-        track_ids: Vec<hsm_ipc::TrackId>,
-    ) -> Result<(), MissingDatabaseId> {
+    pub fn set_song_preferred_tracks(&self, id: hsm_ipc::SongId, track_ids: Vec<hsm_ipc::TrackId>) {
         self.write_db(|db| {
             db.set_song_preferred_tracks(id.into(), track_ids.into_iter().map(Into::into).collect())
         })
@@ -518,7 +514,7 @@ impl DatabaseHandle {
         &self,
         id: hsm_ipc::ReleaseId,
         group_ids: Vec<hsm_ipc::TrackGroupId>,
-    ) -> Result<(), MissingDatabaseId> {
+    ) {
         self.write_db(|db| {
             db.set_release_preferred_track_groups(
                 id.into(),
@@ -531,7 +527,7 @@ impl DatabaseHandle {
         &self,
         id: hsm_ipc::AlbumId,
         release_ids: Vec<hsm_ipc::ReleaseId>,
-    ) -> Result<(), MissingDatabaseId> {
+    ) {
         self.write_db(|db| {
             db.set_album_preferred_releases(
                 id.into(),

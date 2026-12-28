@@ -108,8 +108,26 @@ impl DatabaseStore {
         self.track_by_location(location)
     }
 
+    fn on_track_changed(&mut self, song_id: Option<SongId>, track_group_id: Option<TrackGroupId>) {
+        if let Some(song_id) = song_id {
+            self.sort_song_tracks(song_id);
+        }
+
+        if let Some(track_group_id) = track_group_id
+            && let Some(track_group) = self.track_groups.get(track_group_id)
+        {
+            self.sort_release_track_groups(track_group.release);
+        }
+    }
+
     fn insert_track(&mut self, track: TrackData) -> TrackId {
-        self.tracks.insert(track, &mut self.indexes)
+        let song_id = track.song;
+        let track_group_id = track.track_group;
+
+        let id = self.tracks.insert(track, &mut self.indexes);
+        self.on_track_changed(Some(song_id), track_group_id);
+
+        id
     }
 
     pub fn update_or_insert_track(&mut self, track: TrackData) -> TrackId {
@@ -117,18 +135,32 @@ impl DatabaseStore {
             return self.insert_track(track);
         };
 
-        if self.tracks.update(id, track, &mut self.indexes).is_none() {
+        let new_song = track.song;
+        let new_group = track.track_group;
+
+        let Some(old_track) = self.tracks.update(id, track, &mut self.indexes) else {
             error!(
                 "Error updating track with location: {}",
                 MissingDatabaseId::Track(id)
             );
+            return id;
         };
+
+        self.on_track_changed(Some(new_song), new_group);
+        self.on_track_changed(
+            (old_track.song != new_song).then_some(old_track.song),
+            (old_track.track_group != new_group)
+                .then_some(old_track.track_group)
+                .flatten(),
+        );
 
         id
     }
 
     pub fn remove_track(&mut self, id: TrackId) {
-        self.tracks.remove(id, &mut self.indexes);
+        if let Some(removed) = self.tracks.remove(id, &mut self.indexes) {
+            self.on_track_changed(Some(removed.song), removed.track_group);
+        }
     }
 
     pub fn get_track_details(

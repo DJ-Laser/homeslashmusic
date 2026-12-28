@@ -1,16 +1,12 @@
 use std::{collections::HashMap, fmt::Display};
 
 use serde::{Deserialize, Serialize};
-use slotmap::DenseSlotMap;
 
 use crate::{
     config::database::DatabaseConfig,
     database::{
         MissingDatabaseId,
-        store::{
-            AlbumData, AlbumId, DatabaseStore, ReleaseData, ReleaseId, SongData, SongId, TrackData,
-            TrackGroupData, TrackGroupId, TrackId,
-        },
+        store::{AlbumId, DatabaseStore, ReleaseId, SongId, TrackGroupId, TrackId},
     },
 };
 
@@ -106,93 +102,73 @@ impl DatabaseStore {
         });
     }
 
-    pub(super) fn sort_song_tracks(
-        song_id: SongId,
-        tracks: &DenseSlotMap<TrackId, TrackData>,
-        songs: &mut DenseSlotMap<SongId, SongData>,
-        preference_overrides: &PreferrenceOverrides,
-        provider_priorities: &ProviderPriorities,
-    ) {
-        let Some(song) = songs.get_mut(song_id) else {
+    pub(super) fn sort_song_tracks(&mut self, song_id: SongId) {
+        let Some(song_tracks) = self.indexes.song_tracks.get_mut(&song_id) else {
             return;
         };
 
-        let override_order = preference_overrides
+        let override_order = self
+            .preference_overrides
             .song_tracks
             .get(&song_id)
             .map(Vec::as_slice);
 
-        Self::sort_by_override_and_priority(&mut song.derived.tracks, override_order, |tid| {
-            tracks
-                .get(tid)
-                .map_or((i32::MIN, 0), |t| (provider_priorities.get(&t.provider), 0))
+        Self::sort_by_override_and_priority(song_tracks, override_order, |tid| {
+            self.tracks.get(tid).map_or((i32::MIN, 0), |t| {
+                (self.provider_priorities.get(&t.provider), 0)
+            })
         });
     }
 
-    pub(super) fn sort_release_track_groups(
-        release_id: ReleaseId,
-        track_groups: &DenseSlotMap<TrackGroupId, TrackGroupData>,
-        releases: &mut DenseSlotMap<ReleaseId, ReleaseData>,
-        albums: &mut DenseSlotMap<AlbumId, AlbumData>,
-        preference_overrides: &PreferrenceOverrides,
-        provider_priorities: &ProviderPriorities,
-    ) {
-        let Some(release) = releases.get_mut(release_id) else {
+    pub(super) fn sort_release_track_groups(&mut self, release_id: ReleaseId) {
+        let Some(release_track_groups) = self.indexes.release_track_groups.get_mut(&release_id)
+        else {
             return;
         };
 
-        let album_id = release.album;
-        let override_order = preference_overrides
+        let override_order = self
+            .preference_overrides
             .release_track_groups
             .get(&release_id)
             .map(Vec::as_slice);
 
-        Self::sort_by_override_and_priority(
-            &mut release.derived.track_groups,
-            override_order,
-            |gid| {
-                track_groups.get(gid).map_or((i32::MIN, 0), |g| {
-                    (provider_priorities.get(&g.provider), g.derived.tracks.len())
-                })
-            },
-        );
-
-        Self::sort_album_releases(
-            album_id,
-            track_groups,
-            releases,
-            albums,
-            preference_overrides,
-            provider_priorities,
-        );
+        Self::sort_by_override_and_priority(release_track_groups, override_order, |gid| {
+            self.track_groups.get(gid).map_or((i32::MIN, 0), |g| {
+                (
+                    self.provider_priorities.get(&g.provider),
+                    self.indexes.track_group_tracks.get(&gid).len(),
+                )
+            })
+        });
     }
 
-    pub(super) fn sort_album_releases(
-        album_id: AlbumId,
-        track_groups: &DenseSlotMap<TrackGroupId, TrackGroupData>,
-        releases: &DenseSlotMap<ReleaseId, ReleaseData>,
-        albums: &mut DenseSlotMap<AlbumId, AlbumData>,
-        preference_overrides: &PreferrenceOverrides,
-        provider_priorities: &ProviderPriorities,
-    ) {
-        let Some(album) = albums.get_mut(album_id) else {
+    pub(super) fn sort_album_releases(&mut self, album_id: AlbumId) {
+        let Some(album_releases) = self.indexes.album_releases.get_mut(&album_id) else {
             return;
         };
 
-        let override_order = preference_overrides
+        let override_order = self
+            .preference_overrides
             .album_releases
             .get(&album_id)
             .map(Vec::as_slice);
 
-        Self::sort_by_override_and_priority(&mut album.derived.releases, override_order, |rid| {
-            releases.get(rid).map_or((i32::MIN, 0), |r| {
+        Self::sort_by_override_and_priority(album_releases, override_order, |rid| {
+            self.releases.get(rid).map_or((i32::MIN, 0), |r| {
                 // Best track-group priority for this release, then canonical track count
-                let best_group_prio = r
-                    .derived
-                    .track_groups
+                let best_group_prio = self
+                    .indexes
+                    .release_track_groups
+                    .get(&rid)
                     .iter()
-                    .filter_map(|&gid| track_groups.get(gid))
-                    .map(|g| (provider_priorities.get(&g.provider), g.derived.tracks.len()))
+                    .filter_map(|&gid| {
+                        self.track_groups.get(gid).map(|g| {
+                            (
+                                self.provider_priorities.get(&g.provider),
+                                self.indexes.track_group_tracks.get(&gid).len(),
+                            )
+                        })
+                    })
                     .max()
                     .unwrap_or((i32::MIN, 0));
 
@@ -206,15 +182,15 @@ impl DatabaseStore {
         id: SongId,
         provider: Option<&ProviderId>,
     ) -> Result<Option<hsm_ipc::TrackDetails>, MissingDatabaseId> {
-        let song = self.get_song(id)?;
+        let song_tracks = self.song_tracks(&id);
 
         let track_id = match provider {
-            Some(provider) => song.derived.tracks().iter().copied().find(|&tid| {
+            Some(provider) => song_tracks.iter().copied().find(|&tid| {
                 self.tracks
                     .get(tid)
                     .is_some_and(|t| &t.provider == provider)
             }),
-            None => song.derived.tracks().first().copied(),
+            None => song_tracks.first().copied(),
         };
 
         track_id.map(|tid| self.get_track_details(tid)).transpose()
@@ -225,15 +201,15 @@ impl DatabaseStore {
         id: ReleaseId,
         provider: Option<&ProviderId>,
     ) -> Result<Option<hsm_ipc::TrackGroupDetails>, MissingDatabaseId> {
-        let release = self.get_release(id)?;
+        let release_track_groups = self.release_track_groups(&id);
 
         let group_id = match provider {
-            Some(provider) => release.derived.track_groups().iter().copied().find(|&gid| {
+            Some(provider) => release_track_groups.iter().copied().find(|&gid| {
                 self.track_groups
                     .get(gid)
                     .is_some_and(|g| &g.provider == provider)
             }),
-            None => release.derived.track_groups().first().copied(),
+            None => release_track_groups.first().copied(),
         };
 
         group_id
@@ -246,21 +222,22 @@ impl DatabaseStore {
         id: AlbumId,
         provider: Option<&ProviderId>,
     ) -> Result<Option<hsm_ipc::TrackGroupDetails>, MissingDatabaseId> {
-        let album = self.get_album(id)?;
+        let album_releases = self.album_releases(&id);
 
         let group_id = match provider {
-            Some(provider) => album.derived.releases().iter().find_map(|&rid| {
-                let release = self.releases.get(rid)?;
-                release.derived.track_groups().iter().copied().find(|&gid| {
-                    self.track_groups
-                        .get(gid)
-                        .is_some_and(|g| &g.provider == provider)
-                })
+            Some(provider) => album_releases.iter().find_map(|&rid| {
+                self.release_track_groups(&rid)
+                    .iter()
+                    .copied()
+                    .find(|&gid| {
+                        self.track_groups
+                            .get(gid)
+                            .is_some_and(|g| &g.provider == provider)
+                    })
             }),
-            None => album.derived.releases().iter().find_map(|&rid| {
-                let release = self.releases.get(rid)?;
-                release.derived.track_groups().first().copied()
-            }),
+            None => album_releases
+                .iter()
+                .find_map(|&rid| self.release_track_groups(&rid).first().copied()),
         };
 
         group_id
@@ -268,15 +245,11 @@ impl DatabaseStore {
             .transpose()
     }
 
-    pub fn set_song_preferred_tracks(
-        &mut self,
-        id: SongId,
-        track_ids: Vec<TrackId>,
-    ) -> Result<(), MissingDatabaseId> {
-        let song = self.get_song(id)?;
+    pub fn set_song_preferred_tracks(&mut self, id: SongId, track_ids: Vec<TrackId>) {
+        let song_tracks = self.song_tracks(&id);
         let valid_tracks: Vec<TrackId> = track_ids
             .into_iter()
-            .filter(|tid| song.derived.tracks().contains(tid))
+            .filter(|tid| song_tracks.contains(tid))
             .collect();
 
         if valid_tracks.is_empty() {
@@ -287,26 +260,18 @@ impl DatabaseStore {
                 .insert(id, valid_tracks);
         }
 
-        Self::sort_song_tracks(
-            id,
-            &self.tracks,
-            &mut self.songs,
-            &self.preference_overrides,
-            &self.provider_priorities,
-        );
-
-        Ok(())
+        self.sort_song_tracks(id);
     }
 
     pub fn set_release_preferred_track_groups(
         &mut self,
         id: ReleaseId,
         group_ids: Vec<TrackGroupId>,
-    ) -> Result<(), MissingDatabaseId> {
-        let release = self.get_release(id)?;
+    ) {
+        let release_track_groups = self.release_track_groups(&id);
         let valid_groups: Vec<TrackGroupId> = group_ids
             .into_iter()
-            .filter(|gid| release.derived.track_groups().contains(gid))
+            .filter(|gid| release_track_groups.contains(gid))
             .collect();
 
         if valid_groups.is_empty() {
@@ -317,27 +282,14 @@ impl DatabaseStore {
                 .insert(id, valid_groups);
         }
 
-        Self::sort_release_track_groups(
-            id,
-            &self.track_groups,
-            &mut self.releases,
-            &mut self.albums,
-            &self.preference_overrides,
-            &self.provider_priorities,
-        );
-
-        Ok(())
+        self.sort_release_track_groups(id);
     }
 
-    pub fn set_album_preferred_releases(
-        &mut self,
-        id: AlbumId,
-        release_ids: Vec<ReleaseId>,
-    ) -> Result<(), MissingDatabaseId> {
-        let album = self.get_album(id)?;
+    pub fn set_album_preferred_releases(&mut self, id: AlbumId, release_ids: Vec<ReleaseId>) {
+        let album_releases = self.album_releases(&id);
         let valid_releases: Vec<ReleaseId> = release_ids
             .into_iter()
-            .filter(|rid| album.derived.releases().contains(rid))
+            .filter(|rid| album_releases.contains(rid))
             .collect();
 
         if valid_releases.is_empty() {
@@ -348,15 +300,6 @@ impl DatabaseStore {
                 .insert(id, valid_releases);
         }
 
-        Self::sort_album_releases(
-            id,
-            &self.track_groups,
-            &self.releases,
-            &mut self.albums,
-            &self.preference_overrides,
-            &self.provider_priorities,
-        );
-
-        Ok(())
+        self.sort_album_releases(id);
     }
 }

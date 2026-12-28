@@ -49,8 +49,19 @@ impl DatabaseStore {
         self.release_by_mbid(&mbid)
     }
 
+    fn on_release_changed(&mut self, album_id: Option<AlbumId>) {
+        if let Some(album_id) = album_id {
+            self.sort_album_releases(album_id);
+        }
+    }
+
     fn insert_release(&mut self, release: ReleaseData) -> ReleaseId {
-        self.releases.insert(release, &mut self.indexes)
+        let album_id = release.album;
+
+        let id = self.releases.insert(release, &mut self.indexes);
+        self.on_release_changed(Some(album_id));
+
+        id
     }
 
     pub fn update_or_insert_release(&mut self, release: ReleaseData) -> ReleaseId {
@@ -62,23 +73,27 @@ impl DatabaseStore {
             return self.insert_release(release);
         };
 
-        if self
-            .releases
-            .update(id, release, &mut self.indexes)
-            .is_none()
-        {
+        let new_album = release.album;
+
+        let Some(old_release) = self.releases.update(id, release, &mut self.indexes) else {
             error!(
                 "Error updating release with mbid {mbid}: {}",
                 MissingDatabaseId::Release(id)
             );
+            return id;
         };
+
+        self.on_release_changed(Some(new_album));
+        self.on_release_changed((old_release.album != new_album).then_some(old_release.album));
 
         id
     }
 
     pub fn remove_release(&mut self, id: ReleaseId) {
-        self.releases.remove(id, &mut self.indexes);
-        self.preference_overrides.release_track_groups.remove(&id);
+        if let Some(removed) = self.releases.remove(id, &mut self.indexes) {
+            self.preference_overrides.release_track_groups.remove(&id);
+            self.on_release_changed(Some(removed.album));
+        }
     }
 
     pub fn get_release_summary(
