@@ -87,7 +87,7 @@ impl DatabaseStore {
     }
 
     pub fn lookup_playlist(&self, location: &PlaylistLocation) -> Option<PlaylistId> {
-        self.indexes.playlist_by_location.get(location)
+        self.playlist_by_location(location)
     }
 
     fn insert_playlist(&mut self, playlist: PlaylistData) -> PlaylistId {
@@ -174,9 +174,7 @@ impl DatabaseStore {
             .collect::<Result<Vec<_>, MissingDatabaseId>>()?;
 
         let in_playlists = self
-            .indexes
-            .playlist_in_playlists
-            .get(&id)
+            .playlist_in_playlists(&id)
             .iter()
             .map(|&parent_id| self.get_playlist_summary(parent_id))
             .collect::<Result<Vec<_>, MissingDatabaseId>>()?;

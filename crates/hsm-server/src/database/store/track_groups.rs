@@ -41,7 +41,7 @@ impl DatabaseStore {
     }
 
     pub fn lookup_track_group(&self, location: &TrackGroupLocation) -> Option<TrackGroupId> {
-        self.indexes.track_group_by_location.get(location)
+        self.track_group_by_location(location)
     }
 
     fn insert_track_group(&mut self, track_group: TrackGroupData) -> TrackGroupId {

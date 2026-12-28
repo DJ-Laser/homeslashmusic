@@ -48,7 +48,7 @@ impl DatabaseStore {
             SearchReleaseMode::Both
             | SearchReleaseMode::CollapseSingleRelease
             | SearchReleaseMode::AlbumsOnly => true,
-            SearchReleaseMode::AlbumsOrReleases => self.indexes.album_releases.get(&id).len() <= 1,
+            SearchReleaseMode::AlbumsOrReleases => self.album_releases(&id).len() <= 1,
             SearchReleaseMode::ReleasesOnly => false,
         }
     }
@@ -66,7 +66,7 @@ impl DatabaseStore {
         match release_mode {
             SearchReleaseMode::Both | SearchReleaseMode::ReleasesOnly => true,
             SearchReleaseMode::CollapseSingleRelease | SearchReleaseMode::AlbumsOrReleases => {
-                self.indexes.album_releases.get(&release.album).len() > 1
+                self.album_releases(&release.album).len() > 1
             }
             SearchReleaseMode::AlbumsOnly => false,
         }

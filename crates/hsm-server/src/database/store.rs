@@ -12,6 +12,7 @@ mod track_groups;
 mod tracks;
 
 use hsm_ipc::{InsertItem, SongRelationship};
+use hsm_server_macros::EntityIndexes;
 use serde::{Deserialize, Serialize};
 use slotmap::Key as _;
 use thiserror::Error;
@@ -35,7 +36,7 @@ pub use providers::*;
 pub use releases::*;
 pub use search::*;
 pub use songs::*;
-pub use tables::{IndexContainer, IndexKeys, IndexKeysRef, IndexOperation};
+pub use tables::{IndexContainer, IndexKeys, IndexKeysRef, IndexLookup, IndexOperation};
 pub use track_groups::*;
 pub use tracks::*;
 
@@ -96,7 +97,8 @@ impl_index_keys!(
     PlaylistId,
 );
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, EntityIndexes)]
+#[entity_indexes(store = DatabaseStore)]
 struct EntityIndexes {
     // Entity locations (unique)
     track_by_location: UniqueIndex<TrackLocation, TrackId>,
@@ -131,38 +133,6 @@ struct EntityIndexes {
     release_in_playlists: MultiIndex<ReleaseId, PlaylistId>,
     album_in_playlists: MultiIndex<AlbumId, PlaylistId>,
     playlist_in_playlists: MultiIndex<PlaylistId, PlaylistId>,
-}
-
-impl EntityIndexes {
-    fn clear(&mut self) {
-        self.track_by_location.clear();
-        self.track_group_by_location.clear();
-        self.playlist_by_location.clear();
-        self.artist_by_location.clear();
-
-        self.song_by_mbid.clear();
-        self.release_by_mbid.clear();
-        self.album_by_mbid.clear();
-        self.artist_by_mbid.clear();
-
-        self.song_tracks.clear();
-        self.track_group_tracks.clear();
-        self.release_track_groups.clear();
-        self.album_releases.clear();
-
-        self.song_in_releases.clear();
-        self.song_in_albums.clear();
-        self.artist_songs.clear();
-        self.artist_releases.clear();
-        self.artist_albums.clear();
-
-        self.song_related_to.clear();
-
-        self.song_in_playlists.clear();
-        self.release_in_playlists.clear();
-        self.album_in_playlists.clear();
-        self.playlist_in_playlists.clear();
-    }
 }
 
 #[derive(Debug, Serialize, Deserialize, Default)]
@@ -411,7 +381,7 @@ impl DatabaseStore {
         match *item {
             InsertItem::Track(track_id) => push_track(track_id.into())?,
             InsertItem::TrackGroup(track_group_id) => {
-                for track in self.indexes.track_group_tracks.get(&track_group_id.into()) {
+                for track in self.track_group_tracks(&track_group_id.into()) {
                     push_track(*track)?;
                 }
             }
@@ -438,7 +408,7 @@ impl DatabaseStore {
                     .first()
                     .ok_or(InsertItemError::ReleaseNoTrackGroups(release_id))?;
 
-                for track in self.indexes.track_group_tracks.get(&track_group_id) {
+                for track in self.track_group_tracks(&track_group_id) {
                     push_track(*track)?;
                 }
             }
@@ -450,10 +420,10 @@ impl DatabaseStore {
                     .album_releases
                     .get(&album_id)
                     .iter()
-                    .find_map(|rid| self.indexes.release_track_groups.get(rid).first().copied())
+                    .find_map(|rid| self.release_track_groups(rid).first().copied())
                     .ok_or(InsertItemError::AlbumNoTrackGroups(album_id))?;
 
-                for track in self.indexes.track_group_tracks.get(&track_group_id) {
+                for track in self.track_group_tracks(&track_group_id) {
                     push_track(*track)?;
                 }
             }

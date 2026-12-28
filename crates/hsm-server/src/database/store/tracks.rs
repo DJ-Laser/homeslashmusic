@@ -105,7 +105,7 @@ impl DatabaseStore {
     }
 
     pub fn lookup_track(&self, location: &TrackLocation) -> Option<TrackId> {
-        self.indexes.track_by_location.get(location)
+        self.track_by_location(location)
     }
 
     fn insert_track(&mut self, track: TrackData) -> TrackId {

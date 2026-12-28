@@ -165,6 +165,14 @@ pub trait IndexContainer {
 
     fn update_key(&mut self, keys: impl IndexKeys<Self::Key>, operation: IndexOperation<Self::Id>);
     fn is_empty(&self) -> bool;
+    fn clear(&mut self);
+}
+
+pub trait IndexLookup<'a> {
+    type Key;
+    type Output;
+
+    fn lookup(&'a self, key: &Self::Key) -> Self::Output;
 }
 
 #[derive(Debug, Clone)]
@@ -206,15 +214,24 @@ impl<K: Eq + Hash, Id: Clone + Eq> IndexContainer for UniqueIndex<K, Id> {
     fn is_empty(&self) -> bool {
         self.map.is_empty()
     }
+
+    fn clear(&mut self) {
+        self.map.clear();
+    }
+}
+
+impl<'a, K: Eq + Hash + 'a, Id: Copy + 'a> IndexLookup<'a> for UniqueIndex<K, Id> {
+    type Key = K;
+    type Output = Option<Id>;
+
+    fn lookup(&'a self, key: &K) -> Option<Id> {
+        self.get(key)
+    }
 }
 
 impl<K: Eq + Hash, Id> UniqueIndex<K, Id> {
     pub fn get_ref(&self, key: &K) -> Option<&Id> {
         self.map.get(key)
-    }
-
-    pub fn clear(&mut self) {
-        self.map.clear();
     }
 }
 
@@ -268,6 +285,19 @@ impl<K: Eq + Hash, Id: Clone + Eq> IndexContainer for MultiIndex<K, Id> {
     fn is_empty(&self) -> bool {
         self.map.is_empty()
     }
+
+    fn clear(&mut self) {
+        self.map.clear();
+    }
+}
+
+impl<'a, K: Eq + Hash + 'a, Id: 'a> IndexLookup<'a> for MultiIndex<K, Id> {
+    type Key = K;
+    type Output = &'a [Id];
+
+    fn lookup(&'a self, key: &K) -> &'a [Id] {
+        self.get(key)
+    }
 }
 
 impl<K: Eq + Hash, Id> MultiIndex<K, Id> {
@@ -281,10 +311,6 @@ impl<K: Eq + Hash, Id> MultiIndex<K, Id> {
 
     pub fn contains_key(&self, key: &K) -> bool {
         !self.get(key).is_empty()
-    }
-
-    pub fn clear(&mut self) {
-        self.map.clear();
     }
 
     pub fn iter(&self) -> hash_map::Iter<K, Vec<Id>> {
@@ -337,15 +363,24 @@ where
     fn is_empty(&self) -> bool {
         self.map.is_empty()
     }
+
+    fn clear(&mut self) {
+        self.map.clear();
+    }
+}
+
+impl<'a, K: Eq + Hash + 'a, C: 'a> IndexLookup<'a> for MappedIndex<K, C> {
+    type Key = K;
+    type Output = Option<&'a C>;
+
+    fn lookup(&'a self, key: &K) -> Option<&'a C> {
+        self.get(key)
+    }
 }
 
 impl<K: Eq + Hash, C> MappedIndex<K, C> {
     pub fn get(&self, key: &K) -> Option<&C> {
         self.map.get(key)
-    }
-
-    pub fn clear(&mut self) {
-        self.map.clear();
     }
 }
 

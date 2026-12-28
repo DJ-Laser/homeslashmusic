@@ -43,11 +43,11 @@ impl DatabaseStore {
     }
 
     pub fn lookup_artist_by_mbid(&self, mbid: MusicBrainzId) -> Option<ArtistId> {
-        self.indexes.artist_by_mbid.get(&mbid)
+        self.artist_by_mbid(&mbid)
     }
 
     pub fn lookup_artist_by_location(&self, location: &ArtistLocation) -> Option<ArtistId> {
-        self.indexes.artist_by_location.get(location)
+        self.artist_by_location(location)
     }
 
     fn insert_artist(&mut self, artist: ArtistData) -> ArtistId {
@@ -141,9 +141,7 @@ impl DatabaseStore {
         let artist = self.get_artist(id)?;
 
         let songs = self
-            .indexes
-            .artist_songs
-            .get(&id)
+            .artist_songs(&id)
             .iter()
             .map(|&song_id| {
                 let song = self.get_song(song_id)?;
@@ -155,9 +153,7 @@ impl DatabaseStore {
             .collect::<Result<Vec<_>, MissingDatabaseId>>()?;
 
         let releases = self
-            .indexes
-            .artist_releases
-            .get(&id)
+            .artist_releases(&id)
             .iter()
             .map(|&release_id| {
                 let release = self.get_release(release_id)?;
@@ -169,9 +165,7 @@ impl DatabaseStore {
             .collect::<Result<Vec<_>, MissingDatabaseId>>()?;
 
         let albums = self
-            .indexes
-            .artist_albums
-            .get(&id)
+            .artist_albums(&id)
             .iter()
             .map(|&album_id| {
                 let album = self.get_album(album_id)?;

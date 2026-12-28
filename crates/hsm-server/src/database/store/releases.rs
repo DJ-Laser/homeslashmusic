@@ -46,7 +46,7 @@ impl DatabaseStore {
     }
 
     pub fn lookup_release(&self, mbid: MusicBrainzId) -> Option<ReleaseId> {
-        self.indexes.release_by_mbid.get(&mbid)
+        self.release_by_mbid(&mbid)
     }
 
     fn insert_release(&mut self, release: ReleaseData) -> ReleaseId {
@@ -110,7 +110,7 @@ impl DatabaseStore {
         let release = self.get_release(id)?;
         let album = self.get_album(release.album)?;
 
-        let track_groups = self.indexes.release_track_groups.get(&id);
+        let track_groups = self.release_track_groups(&id);
 
         let songs = release
             .songs
@@ -139,9 +139,7 @@ impl DatabaseStore {
             track_groups: track_groups.into_iter().copied().map(Into::into).collect(),
             songs,
             in_playlists: self
-                .indexes
-                .release_in_playlists
-                .get(&id)
+                .release_in_playlists(&id)
                 .iter()
                 .copied()
                 .map(Into::into)

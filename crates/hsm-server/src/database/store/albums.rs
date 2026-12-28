@@ -41,7 +41,7 @@ impl DatabaseStore {
     }
 
     pub fn lookup_album(&self, mbid: MusicBrainzId) -> Option<AlbumId> {
-        self.indexes.album_by_mbid.get(&mbid)
+        self.album_by_mbid(&mbid)
     }
 
     pub fn insert_album(&mut self, album: AlbumData) -> AlbumId {
@@ -94,7 +94,7 @@ impl DatabaseStore {
     ) -> Result<hsm_ipc::AlbumDetails, MissingDatabaseId> {
         let album = self.get_album(id)?;
 
-        let release_ids = self.indexes.album_releases.get(&id);
+        let release_ids = self.album_releases(&id);
 
         let releases = release_ids
             .into_iter()
@@ -116,9 +116,7 @@ impl DatabaseStore {
             artists: album.artists.clone().into(),
             releases,
             in_playlists: self
-                .indexes
-                .album_in_playlists
-                .get(&id)
+                .album_in_playlists(&id)
                 .iter()
                 .copied()
                 .map(Into::into)
@@ -127,7 +125,7 @@ impl DatabaseStore {
     }
 
     pub fn is_album_single(&self, id: AlbumId) -> bool {
-        let releases = self.indexes.album_releases.get(&id);
+        let releases = self.album_releases(&id);
 
         !releases.is_empty()
             && releases

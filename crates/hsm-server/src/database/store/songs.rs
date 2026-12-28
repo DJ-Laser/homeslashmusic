@@ -68,7 +68,7 @@ impl DatabaseStore {
     }
 
     pub fn lookup_song(&self, mbid: MusicBrainzId) -> Option<SongId> {
-        self.indexes.song_by_mbid.get(&mbid)
+        self.song_by_mbid(&mbid)
     }
 
     fn insert_song(&mut self, song: SongData) -> SongId {
@@ -115,7 +115,7 @@ impl DatabaseStore {
 
     pub fn get_song_details(&self, id: SongId) -> Result<hsm_ipc::SongDetails, MissingDatabaseId> {
         let song = self.get_song(id)?;
-        let tracks = self.indexes.song_tracks.get(&id);
+        let tracks = self.song_tracks(&id);
 
         Ok(hsm_ipc::SongDetails {
             id: id.into(),
@@ -168,7 +168,7 @@ impl DatabaseStore {
     }
 
     pub(super) fn is_song_single(&self, id: SongId) -> bool {
-        let releases = self.indexes.song_in_releases.get(&id);
+        let releases = self.song_in_releases(&id);
 
         releases.is_empty()
             || releases
