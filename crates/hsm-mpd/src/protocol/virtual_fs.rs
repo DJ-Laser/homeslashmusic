@@ -44,31 +44,31 @@ impl VirtualFsRef<'_> {
         }
     }
 
-    pub fn for_each_recursive(&self, mut f: impl FnMut(Self)) {
+    pub fn for_each_recursive<F: FnMut(Self)>(&self, f: &mut F) {
         f(*self);
         if let VirtualFsRef::Directory(entries) = self {
             for entry in entries.values() {
-                Self::from(entry).for_each_recursive(&mut f);
+                Self::from(entry).for_each_recursive(f);
             }
         }
     }
 
     pub fn filter_map_recursive<T>(&self, mut f: impl FnMut(Self) -> Option<T>) -> Vec<T> {
         let mut items = Vec::new();
-        self.for_each_recursive(|node| items.extend(f(node)));
+        self.for_each_recursive(&mut |node| items.extend(f(node)));
         items
     }
 
-    fn for_each_path_impl<B>(
+    fn for_each_path_impl<B, F: FnMut(&str, Self) -> ControlFlow<B>>(
         &self,
         path: &str,
-        mut f: impl FnMut(&str, Self) -> ControlFlow<B>,
+        f: &mut F,
     ) -> ControlFlow<B> {
         f(path, *self)?;
 
         if let VirtualFsRef::Directory(entries) = self {
             for (path_segment, entry) in *entries {
-                Self::from(entry).for_each_path_impl(&format!("{path}/{path_segment}"), &mut f)?;
+                Self::from(entry).for_each_path_impl(&format!("{path}/{path_segment}"), f)?;
             }
         }
 
@@ -78,7 +78,7 @@ impl VirtualFsRef<'_> {
     pub fn for_each_with_path<B>(
         &self,
         node_path: &str,
-        f: impl FnMut(&str, Self) -> ControlFlow<B>,
+        mut f: impl FnMut(&str, Self) -> ControlFlow<B>,
     ) -> ControlFlow<B> {
         let path = node_path
             .split('/')
@@ -86,7 +86,7 @@ impl VirtualFsRef<'_> {
             .collect::<Vec<_>>()
             .join("/");
 
-        self.for_each_path_impl(&path, f)
+        self.for_each_path_impl(&path, &mut f)
     }
 
     pub fn for_direct_children_with_path<B>(

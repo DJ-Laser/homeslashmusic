@@ -232,7 +232,7 @@ fn list_impl(
     let fs = ctx.session.get_fs();
     let node = fs.lookup_path(uri, CommandError::no_such_directory)?;
 
-    if let Some(prep_fn) = prep_fn {
+    if let Some(mut prep_fn) = prep_fn {
         if direct_children_only {
             let VirtualFsRef::Directory(_) = node else {
                 return Err(CommandError::no_such_directory().into());
@@ -240,7 +240,7 @@ fn list_impl(
 
             node.for_each_direct(prep_fn);
         } else {
-            node.for_each_recursive(prep_fn);
+            node.for_each_recursive(&mut prep_fn);
         }
     }
 
