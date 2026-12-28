@@ -102,6 +102,19 @@ impl DatabaseStore {
         });
     }
 
+    pub(super) fn sort_track_group_tracks(&mut self, track_group_id: TrackGroupId) {
+        if let Some(track_group_tracks) = self.indexes.track_group_tracks.get_mut(&track_group_id) {
+            track_group_tracks.sort_by_key(|&track_id| {
+                self.tracks.get(track_id).map(|track| {
+                    (
+                        track.disc_number.unwrap_or(u32::MAX),
+                        track.track_number.unwrap_or(u32::MAX),
+                    )
+                })
+            });
+        }
+    }
+
     pub(super) fn sort_song_tracks(&mut self, song_id: SongId) {
         let Some(song_tracks) = self.indexes.song_tracks.get_mut(&song_id) else {
             return;

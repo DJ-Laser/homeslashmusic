@@ -113,10 +113,12 @@ impl DatabaseStore {
             self.sort_song_tracks(song_id);
         }
 
-        if let Some(track_group_id) = track_group_id
-            && let Some(track_group) = self.track_groups.get(track_group_id)
-        {
-            self.sort_release_track_groups(track_group.release);
+        if let Some(track_group_id) = track_group_id {
+            if let Some(track_group) = self.track_groups.get(track_group_id) {
+                self.sort_release_track_groups(track_group.release);
+            }
+
+            self.sort_track_group_tracks(track_group_id);
         }
     }
 

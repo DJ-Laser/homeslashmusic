@@ -155,6 +155,11 @@ pub struct DatabaseStore {
 
 impl DatabaseStore {
     pub fn sort_all_indexes(&mut self) {
+        let track_group_ids: Vec<_> = self.track_groups.keys().collect();
+        for track_group_id in track_group_ids {
+            self.sort_track_group_tracks(track_group_id);
+        }
+
         let song_ids: Vec<_> = self.songs.keys().collect();
         for song_id in song_ids {
             self.sort_song_tracks(song_id);

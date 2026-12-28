@@ -116,20 +116,13 @@ impl DatabaseStore {
         let track_group = self.get_track_group(id)?;
         let release = self.get_release(track_group.release)?;
 
-        let mut tracks: Vec<hsm_ipc::TrackDetails> = self
+        let tracks: Vec<hsm_ipc::TrackDetails> = self
             .indexes
             .track_group_tracks
             .get(&id)
             .iter()
             .map(|&track_id| self.get_track_details(track_id))
             .collect::<Result<_, _>>()?;
-
-        tracks.sort_by_key(|track| {
-            (
-                track.disc_number.unwrap_or(u32::MAX),
-                track.track_number.unwrap_or(u32::MAX),
-            )
-        });
 
         Ok(hsm_ipc::TrackGroupDetails {
             id: id.into(),
