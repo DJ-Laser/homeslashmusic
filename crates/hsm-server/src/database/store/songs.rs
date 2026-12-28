@@ -6,7 +6,8 @@ use log::error;
 use serde::{Deserialize, Serialize};
 
 use crate::database::store::{
-    ArtistCredit, DatabaseStore, EntityIndexes, IndexKeys, MissingDatabaseId, MusicBrainzId,
+    AlbumId, ArtistCredit, DatabaseStore, EntityIndexes, IndexKeys, MissingDatabaseId,
+    MusicBrainzId, ReleaseId,
 };
 
 slotmap::new_key_type! {
@@ -113,6 +114,43 @@ impl DatabaseStore {
         })
     }
 
+    /// Iterates over release cannonical songs and track-group release relations.
+    pub fn song_all_releases(&self, song_id: SongId) -> impl Iterator<Item = ReleaseId> + '_ {
+        let mut seen = Vec::new();
+
+        let from_release_songs = self.song_in_releases(&song_id).iter().copied();
+        let from_tracks = self
+            .song_tracks(&song_id)
+            .iter()
+            .filter_map(|&tid| self.tracks.get(tid)?.track_group)
+            .filter_map(|gid| self.track_groups.get(gid).map(|g| g.release));
+
+        from_release_songs.chain(from_tracks).filter(move |&rid| {
+            if seen.contains(&rid) {
+                false
+            } else {
+                seen.push(rid);
+                true
+            }
+        })
+    }
+
+    /// Iterates over deduplicated albums from release cannonical songs and track-group release relations.
+    pub fn song_all_albums(&self, song_id: SongId) -> impl Iterator<Item = AlbumId> + '_ {
+        let mut seen = Vec::new();
+
+        self.song_all_releases(song_id)
+            .filter_map(|rid| self.releases.get(rid).map(|r| r.album))
+            .filter(move |&aid| {
+                if seen.contains(&aid) {
+                    false
+                } else {
+                    seen.push(aid);
+                    true
+                }
+            })
+    }
+
     pub fn get_song_details(&self, id: SongId) -> Result<hsm_ipc::SongDetails, MissingDatabaseId> {
         let song = self.get_song(id)?;
         let tracks = self.song_tracks(&id);
@@ -127,22 +165,8 @@ impl DatabaseStore {
             genres: song.genres.clone(),
 
             tracks: tracks.iter().copied().map(Into::into).collect(),
-            in_releases: self
-                .indexes
-                .song_in_releases
-                .get(&id)
-                .iter()
-                .copied()
-                .map(Into::into)
-                .collect(),
-            in_albums: self
-                .indexes
-                .song_in_albums
-                .get(&id)
-                .iter()
-                .copied()
-                .map(Into::into)
-                .collect(),
+            in_releases: self.song_all_releases(id).map(Into::into).collect(),
+            in_albums: self.song_all_albums(id).map(Into::into).collect(),
             relationships: song
                 .relationships
                 .iter()

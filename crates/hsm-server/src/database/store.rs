@@ -120,7 +120,6 @@ struct EntityIndexes {
 
     // Membership/credit relations (one to many)
     song_in_releases: MultiIndex<SongId, ReleaseId>,
-    song_in_albums: MultiIndex<SongId, AlbumId>,
     artist_songs: MultiIndex<ArtistId, SongId>,
     artist_releases: MultiIndex<ArtistId, ReleaseId>,
     artist_albums: MultiIndex<ArtistId, AlbumId>,
@@ -241,7 +240,6 @@ impl DatabaseStore {
                     if self.indexes.song_tracks.contains_key(&id)
                         || self.indexes.song_in_playlists.contains_key(&id)
                         || self.indexes.song_in_releases.contains_key(&id)
-                        || self.indexes.song_in_albums.contains_key(&id)
                         || self.indexes.song_related_to.contains_key(&id)
                     {
                         return None;

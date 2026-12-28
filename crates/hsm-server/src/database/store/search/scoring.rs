@@ -21,33 +21,25 @@ impl DatabaseStore {
             SongFilterKeyView::Title(filter) => scorer.score_str(filter, &song.title),
             SongFilterKeyView::Release(filter) => scorer.score_many(
                 filter,
-                self.indexes
-                    .song_in_releases
-                    .get(&id)
-                    .iter()
-                    .filter_map(|&rid| {
-                        self.get_release(rid)
-                            .inspect_err(|err| {
-                                error!("Failed to resolve track for song {id}: {err}");
-                            })
-                            .map(|album| album.title.as_str())
-                            .ok()
-                    }),
+                self.song_all_releases(id).filter_map(|rid| {
+                    self.get_release(rid)
+                        .inspect_err(|err| {
+                            error!("Failed to resolve track for song {id}: {err}");
+                        })
+                        .map(|album| album.title.as_str())
+                        .ok()
+                }),
             ),
             SongFilterKeyView::Album(filter) => scorer.score_many(
                 filter,
-                self.indexes
-                    .song_in_albums
-                    .get(&id)
-                    .iter()
-                    .filter_map(|&aid| {
-                        self.get_album(aid)
-                            .inspect_err(|err| {
-                                error!("Failed to resolve track for song {id}: {err}");
-                            })
-                            .map(|album| album.title.as_str())
-                            .ok()
-                    }),
+                self.song_all_albums(id).filter_map(|aid| {
+                    self.get_album(aid)
+                        .inspect_err(|err| {
+                            error!("Failed to resolve track for song {id}: {err}");
+                        })
+                        .map(|album| album.title.as_str())
+                        .ok()
+                }),
             ),
             SongFilterKeyView::Artist(filter) => {
                 let artists_text = song.artists.text();
