@@ -1,6 +1,6 @@
 use std::io::{self, Write as _};
 
-use hsm_ipc::{QueuedTrack, TrackDetails};
+use hsm_ipc::{QueuedTrack, TrackDetails, TrackGroupIdBundle};
 
 pub fn write_queue_track_file(writer: &mut Vec<u8>, track: &TrackDetails) -> io::Result<()> {
     let safe_name = track.song.title.replace('/', "_");
@@ -9,10 +9,13 @@ pub fn write_queue_track_file(writer: &mut Vec<u8>, track: &TrackDetails) -> io:
 
 pub fn write_queue_track(writer: &mut Vec<u8>, pos: usize, track: &QueuedTrack) -> io::Result<()> {
     let QueuedTrack {
-        queue_id,
-        track,
-        album,
+        queue_id, track, ..
     } = track;
+
+    let Some(track) = track else {
+        return Ok(());
+    };
+
     let song = &track.song;
 
     write_queue_track_file(writer, track)?;
@@ -21,8 +24,8 @@ pub fn write_queue_track(writer: &mut Vec<u8>, pos: usize, track: &QueuedTrack) 
         writeln!(writer, "Artist: {}", song.artists.text())?;
     }
 
-    if let Some(album) = &album {
-        writeln!(writer, "Album: {}", album.album.name)?;
+    if let Some(TrackGroupIdBundle { album, .. }) = &track.track_group {
+        writeln!(writer, "Album: {}", album.name)?;
     }
 
     writeln!(writer, "Title: {}", song.title)?;

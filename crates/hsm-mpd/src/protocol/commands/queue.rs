@@ -220,7 +220,9 @@ pub async fn playlist(
 
     for (pos, track) in queue.iter().enumerate() {
         write!(ctx.writer, "{pos}:")?;
-        write_queue_track_file(ctx.writer, &track.track)?;
+        if let Some(track) = &track.track {
+            write_queue_track_file(ctx.writer, track)?;
+        }
     }
 
     Ok(())
