@@ -4,7 +4,6 @@ use std::{
         hash_map::{self, Entry},
     },
     hash::Hash,
-    marker::PhantomData,
 };
 
 use serde::{Deserialize, Serialize};
@@ -16,30 +15,6 @@ pub enum IndexOperation<Id> {
     Remove(Id),
 }
 
-impl<Id> IndexOperation<Id> {
-    pub fn insert(id: Id) -> Self {
-        Self::Insert(id)
-    }
-
-    pub fn remove(id: Id) -> Self {
-        Self::Remove(id)
-    }
-
-    pub fn id(&self) -> &Id {
-        match self {
-            IndexOperation::Insert(id) | IndexOperation::Remove(id) => &id,
-        }
-    }
-
-    pub fn is_insert(&self) -> bool {
-        matches!(self, Self::Insert(_))
-    }
-
-    pub fn is_remove(&self) -> bool {
-        matches!(self, Self::Remove(_))
-    }
-}
-
 pub trait Indexable<Id, Indexes> {
     fn update_index(&self, indexes: &mut Indexes, operation: IndexOperation<Id>);
 }
@@ -47,18 +22,6 @@ pub trait Indexable<Id, Indexes> {
 pub trait IndexKeys<K> {
     /// Consumes `self` and yields owned keys without cloning where possible.
     fn for_each_key(self, f: impl FnMut(K));
-
-    fn map_keys<K2, F>(self, f: F) -> MapIndexKeys<Self, F, K>
-    where
-        Self: Sized,
-        F: FnMut(K) -> K2,
-    {
-        MapIndexKeys {
-            keys: self,
-            f,
-            _k: PhantomData,
-        }
-    }
 }
 
 pub trait IndexKeysRef<K> {
@@ -122,40 +85,13 @@ struct SingleIndexKey<K>(K);
 
 impl<K> IndexKeys<K> for SingleIndexKey<K> {
     fn for_each_key(self, mut f: impl FnMut(K)) {
-        f(self.0)
+        f(self.0);
     }
 }
 
 impl<K> IndexKeysRef<K> for SingleIndexKey<K> {
     fn for_each_key_ref(&self, mut f: impl FnMut(&K)) {
-        f(&self.0)
-    }
-}
-
-pub struct MapIndexKeys<T, F, K> {
-    keys: T,
-    f: F,
-    _k: PhantomData<fn(K)>,
-}
-
-impl<K, K2, T, F> IndexKeys<K2> for MapIndexKeys<T, F, K>
-where
-    T: IndexKeys<K>,
-    F: FnMut(K) -> K2,
-{
-    fn for_each_key(mut self, mut f: impl FnMut(K2)) {
-        self.keys.for_each_key(|key| f((self.f)(key)));
-    }
-}
-
-impl<K, K2, T, F> IndexKeysRef<K2> for MapIndexKeys<T, F, K>
-where
-    K: Clone,
-    T: IndexKeysRef<K>,
-    F: Fn(K) -> K2,
-{
-    fn for_each_key_ref(&self, mut f: impl FnMut(&K2)) {
-        self.keys.for_each_key_ref(|key| f(&(self.f)(key.clone())));
+        f(&self.0);
     }
 }
 
@@ -201,10 +137,10 @@ impl<K: Eq + Hash, Id: Clone + Eq> IndexContainer for UniqueIndex<K, Id> {
             }
             IndexOperation::Remove(id) => {
                 keys.for_each_key(|k| {
-                    if let Entry::Occupied(entry) = self.map.entry(k) {
-                        if entry.get() == &id {
-                            entry.remove();
-                        }
+                    if let Entry::Occupied(entry) = self.map.entry(k)
+                        && entry.get() == &id
+                    {
+                        entry.remove();
                     }
                 });
             }
@@ -226,12 +162,6 @@ impl<'a, K: Eq + Hash + 'a, Id: Copy + 'a> IndexLookup<'a> for UniqueIndex<K, Id
 
     fn lookup(&'a self, key: &K) -> Option<Id> {
         self.get(key)
-    }
-}
-
-impl<K: Eq + Hash, Id> UniqueIndex<K, Id> {
-    pub fn get_ref(&self, key: &K) -> Option<&Id> {
-        self.map.get(key)
     }
 }
 
@@ -313,7 +243,7 @@ impl<K: Eq + Hash, Id> MultiIndex<K, Id> {
         !self.get(key).is_empty()
     }
 
-    pub fn iter(&self) -> hash_map::Iter<K, Vec<Id>> {
+    pub fn iter(&self) -> hash_map::Iter<'_, K, Vec<Id>> {
         self.map.iter()
     }
 }
@@ -351,7 +281,7 @@ where
             }
 
             Entry::Vacant(entry) => {
-                if operation.is_insert() {
+                if matches!(operation, IndexOperation::Insert(_)) {
                     entry
                         .insert(C::default())
                         .update_key(SingleIndexKey(k2), operation.clone());
@@ -390,7 +320,7 @@ impl<K: Eq + Hash, C: IndexContainer> MappedIndex<K, C> {
     }
 }
 
-/// A DenseSlotMap wrapper that automatically keeps a secondary index in sync.
+/// A `DenseSlotMap` wrapper that automatically keeps a secondary index in sync.
 /// Insertion, updates, and removal all require a valid index container to update.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -417,10 +347,6 @@ impl<Id: slotmap::Key, T> EntityTable<Id, T> {
 
     pub fn keys(&self) -> slotmap::dense::Keys<'_, Id, T> {
         self.rows.keys()
-    }
-
-    pub fn len(&self) -> usize {
-        self.rows.len()
     }
 
     pub fn insert<Indexes>(&mut self, value: T, indexes: &mut Indexes) -> Id

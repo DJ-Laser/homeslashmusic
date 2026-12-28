@@ -50,7 +50,7 @@ fn song_relationship_index_keys(
 ) -> impl IndexKeys<(SongId, SongRelationship)> {
     struct Keys<'a>(&'a HashMap<SongRelationship, Vec<SongId>>);
 
-    impl<'a> IndexKeys<(SongId, SongRelationship)> for Keys<'a> {
+    impl IndexKeys<(SongId, SongRelationship)> for Keys<'_> {
         fn for_each_key(self, mut f: impl FnMut((SongId, SongRelationship))) {
             for (rel, songs) in self.0 {
                 for song in songs {
@@ -90,7 +90,7 @@ impl DatabaseStore {
                 "Error updating song with mbid {mbid}: {}",
                 MissingDatabaseId::Song(id)
             );
-        };
+        }
 
         id
     }
@@ -170,7 +170,7 @@ impl DatabaseStore {
             relationships: song
                 .relationships
                 .iter()
-                .map(|(rel, ids)| (rel.clone(), ids.iter().copied().map(Into::into).collect()))
+                .map(|(&rel, ids)| (rel, ids.iter().copied().map(Into::into).collect()))
                 .collect(),
             related_to: self
                 .indexes
@@ -178,7 +178,7 @@ impl DatabaseStore {
                 .get(&id)
                 .into_iter()
                 .flat_map(|index| index.iter())
-                .map(|(rel, ids)| (rel.clone(), ids.iter().copied().map(Into::into).collect()))
+                .map(|(&rel, ids)| (rel, ids.iter().copied().map(Into::into).collect()))
                 .collect(),
             in_playlists: self
                 .indexes

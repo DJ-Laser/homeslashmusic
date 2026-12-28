@@ -506,8 +506,11 @@ impl DatabaseHandle {
 
     pub fn set_song_preferred_tracks(&self, id: hsm_ipc::SongId, track_ids: Vec<hsm_ipc::TrackId>) {
         self.write_db(|db| {
-            db.set_song_preferred_tracks(id.into(), track_ids.into_iter().map(Into::into).collect())
-        })
+            db.set_song_preferred_tracks(
+                id.into(),
+                track_ids.into_iter().map(Into::into).collect(),
+            );
+        });
     }
 
     pub fn set_release_preferred_track_groups(
@@ -519,8 +522,8 @@ impl DatabaseHandle {
             db.set_release_preferred_track_groups(
                 id.into(),
                 group_ids.into_iter().map(Into::into).collect(),
-            )
-        })
+            );
+        });
     }
 
     pub fn set_album_preferred_releases(
@@ -532,8 +535,8 @@ impl DatabaseHandle {
             db.set_album_preferred_releases(
                 id.into(),
                 release_ids.into_iter().map(Into::into).collect(),
-            )
-        })
+            );
+        });
     }
 }
 
@@ -599,10 +602,4 @@ pub async fn load_or_init_database(
     };
 
     Ok(handle)
-}
-
-impl DatabaseStore {
-    pub fn check_integrity(&self) {
-        todo!()
-    }
 }

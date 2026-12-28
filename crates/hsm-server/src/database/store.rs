@@ -195,14 +195,9 @@ impl DatabaseStore {
         let remove_releases: Vec<_> = self
             .releases
             .keys()
-            .filter_map(|id| {
-                if self.indexes.release_track_groups.contains_key(&id)
-                    || self.indexes.release_in_playlists.contains_key(&id)
-                {
-                    return None;
-                }
-
-                Some(id)
+            .filter(|id| {
+                !(self.indexes.release_track_groups.contains_key(id)
+                    || self.indexes.release_in_playlists.contains_key(id))
             })
             .collect();
 
@@ -215,14 +210,9 @@ impl DatabaseStore {
         let remove_albums: Vec<_> = self
             .albums
             .keys()
-            .filter_map(|id| {
-                if self.indexes.album_releases.contains_key(&id)
-                    || self.indexes.album_in_playlists.contains_key(&id)
-                {
-                    return None;
-                }
-
-                Some(id)
+            .filter(|id| {
+                !(self.indexes.album_releases.contains_key(id)
+                    || self.indexes.album_in_playlists.contains_key(id))
             })
             .collect();
 
@@ -236,16 +226,11 @@ impl DatabaseStore {
             let remove_songs: Vec<_> = self
                 .songs
                 .keys()
-                .filter_map(|id| {
-                    if self.indexes.song_tracks.contains_key(&id)
-                        || self.indexes.song_in_playlists.contains_key(&id)
-                        || self.indexes.song_in_releases.contains_key(&id)
-                        || self.indexes.song_related_to.contains_key(&id)
-                    {
-                        return None;
-                    }
-
-                    Some(id)
+                .filter(|id| {
+                    !(self.indexes.song_tracks.contains_key(id)
+                        || self.indexes.song_in_playlists.contains_key(id)
+                        || self.indexes.song_in_releases.contains_key(id)
+                        || self.indexes.song_related_to.contains_key(id))
                 })
                 .collect();
 
@@ -263,15 +248,10 @@ impl DatabaseStore {
         let remove_artists: Vec<_> = self
             .artists
             .keys()
-            .filter_map(|id| {
-                if self.indexes.artist_songs.contains_key(&id)
-                    || self.indexes.artist_releases.contains_key(&id)
-                    || self.indexes.artist_albums.contains_key(&id)
-                {
-                    return None;
-                }
-
-                Some(id)
+            .filter(|id| {
+                !(self.indexes.artist_songs.contains_key(id)
+                    || self.indexes.artist_releases.contains_key(id)
+                    || self.indexes.artist_albums.contains_key(id))
             })
             .collect();
 
@@ -441,4 +421,121 @@ pub enum InsertItemError {
     AlbumNoTrackGroups(AlbumId),
     #[error("Playlists are not yet supported")]
     PlaylistsUnsupported,
+}
+
+mod integrity {
+    use log::error;
+
+    use crate::database::store::{DatabaseStore, PlaylistEntry};
+
+    impl DatabaseStore {
+        pub fn check_integrity(&self) {
+            // 1. Tracks -> Song, TrackGroup
+            for (id, track) in self.tracks.iter() {
+                if self.songs.get(track.song).is_none() {
+                    error!(
+                        "Integrity error: Track {id} references missing Song {}",
+                        track.song
+                    );
+                }
+                if let Some(group_id) = track.track_group
+                    && self.track_groups.get(group_id).is_none()
+                {
+                    error!("Integrity error: Track {id} references missing TrackGroup {group_id}");
+                }
+            }
+
+            // 2. TrackGroups -> Release
+            for (id, group) in self.track_groups.iter() {
+                if self.releases.get(group.release).is_none() {
+                    error!(
+                        "Integrity error: TrackGroup {id} references missing Release {}",
+                        group.release
+                    );
+                }
+            }
+
+            // 3. Releases -> Album, Songs, Artists
+            for (id, release) in self.releases.iter() {
+                if self.albums.get(release.album).is_none() {
+                    error!(
+                        "Integrity error: Release {id} references missing Album {}",
+                        release.album
+                    );
+                }
+                for &song_id in &release.songs {
+                    if self.songs.get(song_id).is_none() {
+                        error!("Integrity error: Release {id} references missing Song {song_id}");
+                    }
+                }
+                for &artist_id in release.artists.ids() {
+                    if self.artists.get(artist_id).is_none() {
+                        error!(
+                            "Integrity error: Release {id} references missing Artist {artist_id}"
+                        );
+                    }
+                }
+            }
+
+            // 4. Albums -> Artists
+            for (id, album) in self.albums.iter() {
+                for &artist_id in album.artists.ids() {
+                    if self.artists.get(artist_id).is_none() {
+                        error!("Integrity error: Album {id} references missing Artist {artist_id}");
+                    }
+                }
+            }
+
+            // 5. Songs -> Artists, Relationships
+            for (id, song) in self.songs.iter() {
+                for &artist_id in song.artists.ids() {
+                    if self.artists.get(artist_id).is_none() {
+                        error!("Integrity error: Song {id} references missing Artist {artist_id}");
+                    }
+                }
+                for (rel, targets) in &song.relationships {
+                    for &target_id in targets {
+                        if self.songs.get(target_id).is_none() {
+                            error!(
+                                "Integrity error: Song {id} ({rel:?}) references missing Song {target_id}"
+                            );
+                        }
+                    }
+                }
+            }
+
+            // 6. Playlists -> Entries
+            for (id, playlist) in self.playlists.iter() {
+                for entry in &playlist.entries {
+                    match *entry {
+                        PlaylistEntry::Song(song_id) if self.songs.get(song_id).is_none() => {
+                            error!(
+                                "Integrity error: Playlist {id} references missing Song {song_id}"
+                            );
+                        }
+                        PlaylistEntry::Release(release_id)
+                            if self.releases.get(release_id).is_none() =>
+                        {
+                            error!(
+                                "Integrity error: Playlist {id} references missing Release {release_id}"
+                            );
+                        }
+                        PlaylistEntry::Album(album_id) if self.albums.get(album_id).is_none() => {
+                            error!(
+                                "Integrity error: Playlist {id} references missing Album {album_id}"
+                            );
+                        }
+                        PlaylistEntry::Playlist(target_id)
+                            if self.playlists.get(target_id).is_none() =>
+                        {
+                            error!(
+                                "Integrity error: Playlist {id} references missing Playlist {target_id}"
+                            );
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
 }

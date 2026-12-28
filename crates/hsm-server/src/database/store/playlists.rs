@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::database::{
     sources::PlaylistLocation,
     store::{
-        AlbumId, DatabaseStore, EntityIndexes, IndexContainer, MissingDatabaseId, ProviderId,
+        AlbumId, DatabaseStore, EntityIndexes, IndexContainer as _, MissingDatabaseId, ProviderId,
         SongId, releases::ReleaseId, tables::IndexOperation,
     },
 };
@@ -108,7 +108,7 @@ impl DatabaseStore {
                 "Error updating playlist: {}",
                 MissingDatabaseId::Playlist(id)
             );
-        };
+        }
 
         id
     }

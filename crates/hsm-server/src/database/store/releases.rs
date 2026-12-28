@@ -151,7 +151,7 @@ impl DatabaseStore {
             track_count: u32::try_from(release.songs.len())
                 .ok()
                 .filter(|&count| count > 0),
-            track_groups: track_groups.into_iter().copied().map(Into::into).collect(),
+            track_groups: track_groups.iter().copied().map(Into::into).collect(),
             songs,
             in_playlists: self
                 .release_in_playlists(&id)

@@ -109,7 +109,7 @@ impl DatabaseStore {
                 mbid,
                 MissingDatabaseId::Artist(id)
             );
-        };
+        }
 
         id
     }

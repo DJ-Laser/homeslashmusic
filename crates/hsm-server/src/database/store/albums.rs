@@ -62,7 +62,7 @@ impl DatabaseStore {
                 "Error updating album with mbid {mbid}: {}",
                 MissingDatabaseId::Album(id)
             );
-        };
+        }
 
         id
     }
@@ -97,7 +97,7 @@ impl DatabaseStore {
         let release_ids = self.album_releases(&id);
 
         let releases = release_ids
-            .into_iter()
+            .iter()
             .map(|&release_id| {
                 let release = self.get_release(release_id)?;
                 Ok(hsm_ipc::IdAndName {
