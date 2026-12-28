@@ -265,18 +265,21 @@ impl<'a, Q: SearchQuery> SearchEngine<'a, Q> {
         }
     }
 
-    fn evaluate_filter<Item: Copy>(
+    fn evaluate_filter<Item: Copy, F>(
         &mut self,
         item: Item,
         filter: &'a FilterExpr<Q::FilterKey>,
-        mut score_fn: impl FnMut(Item, &'a Q::FilterKey, &mut ItemScorer<'a>) -> Option<u32>,
-    ) -> Option<u32> {
+        score_fn: &mut F,
+    ) -> Option<u32>
+    where
+        F: FnMut(Item, &'a Q::FilterKey, &mut ItemScorer<'a>) -> Option<u32>,
+    {
         match filter {
             FilterExpr::Pred(key) => score_fn(item, key, &mut self.scorer),
             FilterExpr::And(filter_exprs) => {
                 let mut score: u32 = 0;
                 for filter in filter_exprs {
-                    let expr_score = self.evaluate_filter(item, filter, &mut score_fn)?;
+                    let expr_score = self.evaluate_filter(item, filter, score_fn)?;
 
                     score = score.saturating_add(expr_score);
                 }
@@ -284,7 +287,7 @@ impl<'a, Q: SearchQuery> SearchEngine<'a, Q> {
             }
             FilterExpr::Or(filter_exprs) => filter_exprs
                 .iter()
-                .filter_map(|filter| self.evaluate_filter(item, filter, &mut score_fn))
+                .filter_map(|filter| self.evaluate_filter(item, filter, score_fn))
                 .max(),
         }
     }
