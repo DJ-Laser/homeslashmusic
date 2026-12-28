@@ -1,5 +1,6 @@
 use std::{
     ffi::OsStr,
+    iter,
     os::unix::ffi::OsStrExt as _,
     path::{Component, Path, PathBuf},
     time::Duration,
@@ -99,10 +100,14 @@ pub fn generate_metadata(queued_track: QueuedTrack) -> mpris_server::Metadata {
 
     let song = track.song;
 
-    builder = builder
-        .title(song.title)
-        .artist(song.artists.map(|artists| artists.text()))
-        .genre(song.genres);
+    builder = builder.title(song.title).genre(song.genres);
+
+    builder = match song.artists {
+        hsm_ipc::ArtistCredit::Simple { text, .. } => builder.artist(iter::once(text)),
+        hsm_ipc::ArtistCredit::Rich(artist_credit_items) => {
+            builder.artist(artist_credit_items.into_iter().map(|item| item.name))
+        }
+    };
 
     if let Some(track_number) = track.track_number {
         builder = builder.track_number(i32::try_from(track_number).unwrap_or(i32::MAX));

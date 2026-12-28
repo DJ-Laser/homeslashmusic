@@ -107,22 +107,16 @@ impl From<ArtistCreditItem> for hsm_ipc::ArtistCreditItem {
     }
 }
 
-impl From<ArtistCredit> for Option<hsm_ipc::ArtistCredit> {
+impl From<ArtistCredit> for hsm_ipc::ArtistCredit {
     fn from(value: ArtistCredit) -> Self {
         match value {
-            ArtistCredit::Rich(artist_credit_items) => {
-                if artist_credit_items.is_empty() {
-                    return None;
-                }
-
-                Some(hsm_ipc::ArtistCredit::Rich(
-                    artist_credit_items.into_iter().map(Into::into).collect(),
-                ))
-            }
-            ArtistCredit::Simple { text, ids } => text.map(|text| hsm_ipc::ArtistCredit::Simple {
-                text,
+            ArtistCredit::Rich(artist_credit_items) => hsm_ipc::ArtistCredit::Rich(
+                artist_credit_items.into_iter().map(Into::into).collect(),
+            ),
+            ArtistCredit::Simple { text, ids } => hsm_ipc::ArtistCredit::Simple {
+                text: text.unwrap_or_default(),
                 ids: ids.into_iter().map(Into::into).collect(),
-            }),
+            },
         }
     }
 }
