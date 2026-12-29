@@ -9,13 +9,13 @@ pub type IpcClient = Client<BufReader<UnixStream>, UnixStream>;
 
 pub fn connect() -> Result<IpcClient, AppError> {
     let socket_path = hsm_ipc::socket::socket_path();
-    let stream = UnixStream::connect(socket_path)
-        .map_err(|error| AppError::Ipc(ClientError::IoFailed(error)))?;
+    let stream =
+        UnixStream::connect(socket_path).map_err(|error| AppError::Ipc(ClientError::Io(error)))?;
 
     let reader = BufReader::new(
         stream
             .try_clone()
-            .map_err(|error| AppError::Ipc(ClientError::IoFailed(error)))?,
+            .map_err(|error| AppError::Ipc(ClientError::Io(error)))?,
     );
     let writer = stream;
 

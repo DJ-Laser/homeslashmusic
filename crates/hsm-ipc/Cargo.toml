@@ -9,22 +9,24 @@ keywords = ["ipc", "async", "communication"]
 categories = ["api-bindings", "asynchronous"]
 
 [features]
-default = ["async-client", "server"]
+default = ["client"]
 
 client = []
-async-client = ["client", "futures-lite"]
-server = ["futures-lite", "async-broadcast"]
+async-client = ["client", "dep:futures-lite"]
+server = ["dep:futures-lite", "dep:async-broadcast"]
 
 [dependencies]
 uuid.workspace = true
 paste.workspace = true
 rustix.workspace = true
 thiserror.workspace = true
+duplicate.workspace = true
 directories.workspace = true
 git-version.workspace = true
 
 serde.workspace = true
-serde_json.workspace = true
+rmp-serde.workspace = true
+serde_bytes.workspace = true
 
 futures-lite = { optional = true, workspace = true }
 async-broadcast = { optional = true, workspace = true }

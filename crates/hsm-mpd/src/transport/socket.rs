@@ -6,7 +6,7 @@ use std::{
 
 use log::{error, info};
 use smol::{
-    io::{BufReader, ReadHalf, WriteHalf},
+    io::BufReader,
     net::unix::{UnixListener, UnixStream},
     stream::{self, Stream},
 };
@@ -16,13 +16,13 @@ use crate::transport::{ListenError, MpdListener, SessionBuilder};
 pub struct UnixSocket(pub PathBuf);
 
 impl SessionBuilder for UnixSocket {
-    type Reader = BufReader<UnixStream>;
+    type Reader = UnixStream;
     type Writer = UnixStream;
 
     async fn connect(&self) -> Result<(Self::Reader, Self::Writer), io::Error> {
         let stream = UnixStream::connect(&self.0).await?;
 
-        let reader = BufReader::new(stream.clone());
+        let reader = stream.clone();
         let writer = stream;
 
         Ok((reader, writer))
@@ -44,8 +44,8 @@ async fn is_socket_in_use(socket_path: &Path) -> Result<bool, ListenError> {
 }
 
 impl MpdListener for UnixSocket {
-    type Reader = BufReader<ReadHalf<UnixStream>>;
-    type Writer = WriteHalf<UnixStream>;
+    type Reader = BufReader<UnixStream>;
+    type Writer = UnixStream;
 
     async fn incoming(
         &self,
@@ -73,10 +73,9 @@ impl MpdListener for UnixSocket {
                         error!("Failed accept mpd client connection: {error}");
                     }
                     Ok((stream, _)) => {
-                        let (reader, writer) = smol::io::split(stream);
-                        let reader = BufReader::new(reader);
+                        let reader = BufReader::new(stream.clone());
 
-                        break Some(((reader, writer), listener));
+                        break Some(((reader, stream.clone()), listener));
                     }
                 }
             }

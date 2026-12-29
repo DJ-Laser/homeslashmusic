@@ -168,7 +168,7 @@ impl BatchRequest {
 #[derive(Debug)]
 pub struct BatchResponse {
     request_len: usize,
-    responses: Vec<Option<Result<String, ProtocolError>>>,
+    responses: Vec<Option<Result<serde_bytes::ByteBuf, ProtocolError>>>,
     sequential_abort_error: Option<ProtocolError>,
 }
 

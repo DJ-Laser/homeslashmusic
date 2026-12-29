@@ -1,16 +1,20 @@
 use std::ops::ControlFlow;
 
-use futures_lite::{AsyncBufRead, AsyncBufReadExt as _, AsyncWrite, AsyncWriteExt as _};
+use futures_lite::{AsyncRead, AsyncWrite};
 
 use crate::{
-    Event, MAX_PARALLEL_REQUEST_LEN, MAX_REQUEST_BYTES, MAX_SEQUENTIAL_REQUEST_LEN, ProtocolError,
-    RequestMessage, ResponseMessage, SingleRequest, requests::server::_handle_single,
+    Event, MAX_PARALLEL_REQUEST_LEN, MAX_SEQUENTIAL_REQUEST_LEN, ProtocolError, RequestMessage,
+    ResponseMessage, SingleRequest, requests::server::_handle_single, wire,
 };
 
 pub use crate::requests::server::RequestHandler;
 
-pub(super) fn serialize_part<R: SingleRequest>(response: &R::Response) -> String {
-    serde_json::to_string::<R::Response>(response).expect("Responses should not fail to serialize")
+#[derive(Debug)]
+#[repr(transparent)]
+pub struct ServerResponse(pub(crate) Result<serde_bytes::ByteBuf, ProtocolError>);
+
+pub(super) fn serialize_part<R: SingleRequest>(response: &R::Response) -> serde_bytes::ByteBuf {
+    wire::to_bytes::<R::Response>(response)
 }
 
 #[derive(Debug, Clone, Default)]
@@ -20,31 +24,93 @@ enum IpcConnectionMode {
     EventStream(async_broadcast::Receiver<Event>),
 }
 
-// Only call this in IpcConnectionMode::RequestResponse
+async fn read_request<R: AsyncRead + Unpin>(
+    reader: &mut R,
+    scratch_buf: &mut Vec<u8>,
+) -> std::io::Result<Option<RequestMessage>> {
+    match wire::read_frame_nonblocking::<_, RequestMessage>(
+        reader,
+        scratch_buf,
+        wire::FrameKind::ClientRequest,
+    )
+    .await
+    {
+        Ok(request) => Ok(Some(request)),
+        Err(wire::ReadError::Eof) => Ok(None),
+        Err(wire::ReadError::Io(error)) => Err(error),
+        Err(wire::ReadError::FrameTooLarge { got, max }) => Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("Client request exceeded max frame size. max: {max} bytes, got: {got} bytes"),
+        )),
+        Err(wire::ReadError::Decode) => Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "Failed to decode client request",
+        )),
+    }
+}
+
+async fn send_response<W: AsyncWrite + Unpin>(
+    writer: &mut W,
+    response: &ResponseMessage,
+    scratch_buf: &mut Vec<u8>,
+) -> std::io::Result<()> {
+    match wire::write_frame_nonblocking::<_, ResponseMessage>(
+        writer,
+        response,
+        scratch_buf,
+        wire::FrameKind::ServerResponse,
+    )
+    .await
+    {
+        Ok(()) => Ok(()),
+        Err(wire::WriteError::Io(error)) => Err(error),
+        Err(wire::WriteError::FrameTooLarge(max_len)) => {
+            let fallback: ResponseMessage = vec![Err(ProtocolError::BadFormat(format!(
+                "Server response exceeded max frame size. max: {max_len} bytes"
+            )))];
+
+            wire::write_frame_nonblocking::<_, ResponseMessage>(
+                writer,
+                &fallback,
+                scratch_buf,
+                wire::FrameKind::ServerResponse,
+            )
+            .await
+            .map_err(|err| match err {
+                wire::WriteError::Io(error) => error,
+                wire::WriteError::FrameTooLarge(_) => {
+                    unreachable!("Fallback error response cannot exceed max frame size")
+                }
+            })
+        }
+    }
+}
+
+async fn send_event<W: AsyncWrite + Unpin>(
+    writer: &mut W,
+    event: &Event,
+    scratch_buf: &mut Vec<u8>,
+) -> std::io::Result<bool> {
+    match wire::write_frame_nonblocking::<_, Event>(
+        writer,
+        event,
+        scratch_buf,
+        wire::FrameKind::ServerResponse,
+    )
+    .await
+    {
+        Ok(()) => Ok(true),
+        Err(wire::WriteError::Io(error)) => Err(error),
+        Err(wire::WriteError::FrameTooLarge(_)) => Ok(false),
+    }
+}
+
+/// Only call this in `IpcConnectionMode::RequestResponse`.
 async fn handle_request_internal<R: RequestHandler + Send + Sync>(
-    request_data: &str,
+    request: RequestMessage,
     request_handler: &R,
 ) -> (ResponseMessage, IpcConnectionMode) {
     const CURRENT_MODE: IpcConnectionMode = IpcConnectionMode::RequestResponse;
-
-    if request_data.len() > MAX_REQUEST_BYTES {
-        return (
-            vec![Err(ProtocolError::BadFormat(format!(
-                "Max length of message payload exceeded (max {MAX_REQUEST_BYTES} bytes)"
-            )))],
-            CURRENT_MODE,
-        );
-    }
-
-    let request = match serde_json::from_str::<RequestMessage>(request_data) {
-        Ok(request) => request,
-        Err(error) => {
-            return (
-                vec![Err(ProtocolError::BadFormat(error.to_string()))],
-                CURRENT_MODE,
-            );
-        }
-    };
 
     match request {
         RequestMessage::ConvertToEventStream => (
@@ -53,7 +119,7 @@ async fn handle_request_internal<R: RequestHandler + Send + Sync>(
         ),
 
         RequestMessage::Single(request) => (
-            vec![_handle_single(request, request_handler).await],
+            vec![_handle_single(request, request_handler).await.0],
             CURRENT_MODE,
         ),
         RequestMessage::Sequential(requests) => {
@@ -69,7 +135,7 @@ async fn handle_request_internal<R: RequestHandler + Send + Sync>(
             let mut responses = Vec::with_capacity(requests.len());
 
             for request in requests {
-                let response = _handle_single(request, request_handler).await;
+                let response = _handle_single(request, request_handler).await.0;
                 let is_error = response.is_err();
                 responses.push(response);
                 if is_error {
@@ -97,17 +163,21 @@ async fn handle_request_internal<R: RequestHandler + Send + Sync>(
                             .map(|request| _handle_single(request, request_handler))
                             .collect(),
                     )
-                    .await,
+                    .await
+                    .into_iter()
+                    .map(|v| v.0)
+                    .collect(),
                 CURRENT_MODE,
             )
         }
     }
 }
 
-async fn handle_event_stream<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin>(
+async fn handle_event_stream<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
     mut event_rx: async_broadcast::Receiver<Event>,
     reader: &mut R,
     writer: &mut W,
+    scratch_buf: &mut Vec<u8>,
 ) -> std::io::Result<()> {
     let mut client_sink = futures_lite::io::sink();
 
@@ -118,7 +188,7 @@ async fn handle_event_stream<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin>(
                 match event_rx.recv().await {
                     Ok(event) => return ControlFlow::Continue(event),
                     Err(RecvError::Overflowed(_)) => (),
-                    Err(RecvError::Closed) => std::future::pending::<_>().await,
+                    Err(RecvError::Closed) => return ControlFlow::Break(Ok(())),
                 }
             }
         };
@@ -136,67 +206,35 @@ async fn handle_event_stream<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin>(
             ControlFlow::Break(res) => return res,
         };
 
-        let mut event_data =
-            serde_json::to_string(&event).expect("Events should not fail to serialize");
-        event_data.push('\n');
-
-        writer.write_all(event_data.as_bytes()).await?;
-        writer.flush().await?;
+        let true = send_event(writer, &event, scratch_buf).await? else {
+            break Ok(());
+        };
     }
 }
 
-fn serialize_response(response: &ResponseMessage) -> String {
-    let mut reply_data = serde_json::to_string::<ResponseMessage>(response)
-        .expect("Responses should not fail to serialize");
-    reply_data.push('\n');
-
-    reply_data
-}
-
-pub async fn handle_single_request(
-    handler: &(impl RequestHandler + Send + Sync),
-    request: &str,
-) -> String {
-    let (response, new_mode) = handle_request_internal(request, handler).await;
-
-    serialize_response(&vec![Err(ProtocolError::RequestNotPermitted(
-        match new_mode {
-            // If the mode wasn't changed return the response
-            IpcConnectionMode::RequestResponse => return serialize_response(&response),
-
-            // Else return error
-            IpcConnectionMode::EventStream(_) => "Event stream mode is not available".into(),
-        },
-    ))])
-}
-
-pub async fn handle_connection<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin>(
+pub async fn handle_connection<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
     handler: &(impl RequestHandler + Send + Sync),
     reader: &mut R,
     writer: &mut W,
 ) -> std::io::Result<()> {
-    let mut request_buf = String::new();
+    let mut scratch_buf = Vec::new();
     let mut connection_mode = IpcConnectionMode::default();
 
     loop {
         match connection_mode {
             IpcConnectionMode::RequestResponse => {
-                request_buf.clear();
-                if reader.read_line(&mut request_buf).await? == 0 {
-                    return Ok(());
-                }
+                let Some(request) = read_request(reader, &mut scratch_buf).await? else {
+                    break Ok(());
+                };
 
-                let (response, new_mode) = handle_request_internal(&request_buf, handler).await;
-                let reply_data = serialize_response(&response);
-
-                writer.write_all(reply_data.as_bytes()).await?;
-                writer.flush().await?;
+                let (response, new_mode) = handle_request_internal(request, handler).await;
+                send_response(writer, &response, &mut scratch_buf).await?;
 
                 connection_mode = new_mode;
             }
 
             IpcConnectionMode::EventStream(event_rx) => {
-                return handle_event_stream(event_rx, reader, writer).await;
+                return handle_event_stream(event_rx, reader, writer, &mut scratch_buf).await;
             }
         }
     }

@@ -5,7 +5,7 @@ use std::{io, mem::DropGuard, path::PathBuf, pin, sync::Arc};
 use log::{error, warn};
 use smol::{
     Executor,
-    io::{AsyncBufRead, AsyncWrite},
+    io::{AsyncBufRead, AsyncRead, AsyncWrite},
     stream::{Stream, StreamExt as _},
 };
 use thiserror::Error;
@@ -26,7 +26,7 @@ pub enum ListenError {
     ListenerClosed,
 }
 pub trait SessionBuilder: Send + Sync + 'static {
-    type Reader: AsyncBufRead + Unpin + Send + 'static;
+    type Reader: AsyncRead + Unpin + Send + 'static;
     type Writer: AsyncWrite + Unpin + Send + 'static;
 
     fn connect(

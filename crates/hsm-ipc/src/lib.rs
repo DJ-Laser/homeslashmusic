@@ -6,6 +6,8 @@ pub mod requests;
 pub mod server;
 pub mod socket;
 mod types;
+#[cfg(any(feature = "server", feature = "client"))]
+mod wire;
 
 use std::fmt::Debug;
 
@@ -126,7 +128,7 @@ pub enum ProtocolError {
 
 /// Serialized format for responses from the hsm server.
 #[cfg(any(feature = "client", feature = "server"))]
-type ResponseMessage = Vec<Result<String, ProtocolError>>;
+type ResponseMessage = Vec<Result<serde_bytes::ByteBuf, ProtocolError>>;
 
 macro_rules! define_requests {
 (@doc $($doc:literal)* @def $name:ident ()) => {
@@ -168,16 +170,16 @@ paste::paste! {
     pub(super) mod server {
         use super::*;
 
-        pub async fn _handle_single(request: sealed::QualifiedRequest, handler: &(impl RequestHandler + ?Sized)) -> Result<String, crate::ProtocolError> {
+        pub async fn _handle_single(request: sealed::QualifiedRequest, handler: &(impl RequestHandler + ?Sized)) -> crate::server::ServerResponse {
         let reply_data = match request {
             $(
                 sealed::QualifiedRequest::$name(request) => {
-                    crate::server::serialize_part::<$name>(&handler.[<handle_$name:snake>](request).await?)
+                    handler.[<handle_$name:snake>](request).await.map(|response| crate::server::serialize_part::<$name>(&response))
                 }
             )*
             };
 
-            Ok(reply_data)
+            crate::server::ServerResponse(reply_data)
         }
 
         pub trait RequestHandler {
@@ -185,7 +187,7 @@ paste::paste! {
             fn [<handle_$name:snake>](&self, request: $name) -> impl Future<Output = Result<$response, crate::ProtocolError>> + Send;
             )*
 
-            fn handle_parallel(&self, requests: Vec<impl Future<Output = Result<String, crate::ProtocolError>> + Send>) -> impl Future<Output = Vec<Result<String, crate::ProtocolError>>> + Send;
+            fn handle_parallel(&self, requests: Vec<impl Future<Output = crate::server::ServerResponse> + Send>) -> impl Future<Output = Vec<crate::server::ServerResponse>> + Send;
 
             fn subscribe_events(&self) -> ::async_broadcast::Receiver<crate::Event>;
         }

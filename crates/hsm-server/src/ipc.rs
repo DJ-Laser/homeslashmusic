@@ -152,8 +152,8 @@ impl RequestHandler for AppHandle {
 
     async fn handle_parallel(
         &self,
-        requests: Vec<impl Future<Output = Result<String, hsm_ipc::ProtocolError>> + Send>,
-    ) -> Vec<Result<String, hsm_ipc::ProtocolError>> {
+        requests: Vec<impl Future<Output = hsm_ipc::server::ServerResponse> + Send>,
+    ) -> Vec<hsm_ipc::server::ServerResponse> {
         requests
             .into_co_stream()
             .map(async |f| f.await)

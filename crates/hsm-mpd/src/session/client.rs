@@ -8,7 +8,7 @@ use enumflags2::{BitFlag as _, BitFlags};
 use hsm_ipc::client::nonblocking::Client;
 use smol::{
     channel,
-    io::{AsyncBufRead, AsyncWrite},
+    io::{AsyncRead, AsyncWrite},
 };
 
 use crate::{
@@ -218,7 +218,7 @@ impl<R, W> ClientSession<R, W> {
     }
 }
 
-impl<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin> ClientSession<R, W> {
+impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> ClientSession<R, W> {
     pub async fn send<Req: hsm_ipc::Request>(
         &mut self,
         request: Req,

@@ -91,7 +91,7 @@ impl<S: SessionBuilder> SessionManager<S> {
             .connection_builder
             .connect()
             .await
-            .map_err(ClientError::IoFailed)?;
+            .map_err(ClientError::Io)?;
 
         let connection = Client::new(reader, writer).into_event_stream().await?;
 
@@ -109,7 +109,7 @@ impl<S: SessionBuilder> SessionManager<S> {
             .connection_builder
             .connect()
             .await
-            .map_err(ClientError::IoFailed)?;
+            .map_err(ClientError::Io)?;
 
         let connection = Client::new(reader, writer);
 
@@ -125,7 +125,7 @@ impl<S: SessionBuilder> SessionManager<S> {
             .connection_builder
             .connect()
             .await
-            .map_err(ClientError::IoFailed)?;
+            .map_err(ClientError::Io)?;
 
         let connection = Client::new(reader, writer);
 

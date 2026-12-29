@@ -6,7 +6,7 @@ use std::{
 use enumflags2::{BitFlag as _, BitFlags, bitflags};
 use hsm_ipc::client::nonblocking::EventStream;
 use log::warn;
-use smol::io::{AsyncBufRead, AsyncWrite};
+use smol::io::{AsyncRead, AsyncWrite};
 
 use crate::session::{SessionError, SharedSessionState};
 
@@ -157,7 +157,7 @@ impl<R, W> IdleEventListener<R, W> {
     }
 }
 
-impl<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin> IdleEventListener<R, W> {
+impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> IdleEventListener<R, W> {
     pub async fn read_events(mut self) -> Result<!, SessionError> {
         loop {
             let event = self.connection.next_event().await?;

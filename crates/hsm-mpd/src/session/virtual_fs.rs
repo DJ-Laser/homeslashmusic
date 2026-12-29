@@ -7,7 +7,7 @@ use hsm_ipc::{
     client::{BatchRequestBuilder, nonblocking::Client},
     requests,
 };
-use smol::io::{AsyncBufRead, AsyncWrite};
+use smol::io::{AsyncRead, AsyncWrite};
 
 use crate::{
     protocol::{VirtualFs, VirtualFsAudioFile},
@@ -62,7 +62,7 @@ impl<R, W> VirtualFsManager<R, W> {
     }
 }
 
-impl<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin> VirtualFsManager<R, W> {
+impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> VirtualFsManager<R, W> {
     pub async fn run(mut self) -> Result<!, SessionError> {
         loop {
             let fs = Self::build_fs(&mut self.connection).await?;
