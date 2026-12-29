@@ -8,7 +8,7 @@ use serde::{Serialize, de::DeserializeOwned};
 
 #[cfg(feature = "server")]
 pub fn to_bytes<T: Serialize>(value: &T) -> serde_bytes::ByteBuf {
-    let bytes = rmp_serde::to_vec(value).expect("Should not fail to serialize to vec");
+    let bytes = rmp_serde::to_vec_named(value).expect("Should not fail to serialize to vec");
     serde_bytes::ByteBuf::from(bytes)
 }
 
@@ -188,7 +188,7 @@ where
     let max_len = frame.max_size();
     let mut bounded = BoundedWriter::new(scratch_buf, max_len);
 
-    match rmp_serde::encode::write(&mut bounded, value) {
+    match rmp_serde::encode::write_named(&mut bounded, value) {
         Err(rmp_serde::encode::Error::InvalidValueWrite(_)) if bounded.is_overflowed() => {
             return Err(WriteError::FrameTooLarge(max_len));
         }
