@@ -53,6 +53,14 @@ async fn run(executor: &Arc<Executor<'static>>) -> Result<(), Error> {
             .await?
         },
         async {
+            transport::serve(
+                transport::TcpSocket(transport::mpd_tcp_address()),
+                executor,
+                &session_manager,
+            )
+            .await?
+        },
+        async {
             signal_handler.wait_for_quit().await;
             Ok(())
         },
