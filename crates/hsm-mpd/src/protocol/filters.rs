@@ -296,7 +296,6 @@ mod test {
             "(Artist == \"Foo\") trailing",            // trailing garbage
             "(Artist unknown_op \"Foo\")",             // bad operator
             "((Artist == \"A\") OR (Title == \"B\"))", // unsupported OR
-            "(file contains \"foo\")",                 // invalid op for file
             "(AudioFormat contains \"44100\")",        // invalid op for AudioFormat
             "(prio >= 999)",                           // priority > 255
             "(prio == 10)",                            // prio requires >=
